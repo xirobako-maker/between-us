@@ -1,6 +1,7 @@
 // What he and the world are given. Two separate working directories, so the CLI keeps two separate
 // conversations and his never contains the world scripts.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { stamp, clock, dayKey, gapLabel } from './time.mjs';
 
@@ -126,14 +127,16 @@ export function prepareWorkspaces(config) {
     const old = path.join(dir, 'AGENTS.md'); // earlier layout; would load as an extra rules file
     if (fs.existsSync(old)) fs.rmSync(old);
   }
-  writeIfChanged(path.join(him, '.agents', 'agents', `${HIM_AGENT}.md`), agentFile({
+  const himFile = agentFile({
     name: HIM_AGENT, description: '松山隆二', tools: ['finish', ...(config.webSearch ? ['search_web'] : [])],
     body: `${card}\n${HIM_NOTES}${withMemory ? HIM_MEMORY_NOTE : ''}`,
-  }));
-  writeIfChanged(path.join(world, '.agents', 'agents', `${WORLD_AGENT}.md`), agentFile({
+  });
+  writeIfChanged(path.join(him, '.agents', 'agents', `${HIM_AGENT}.md`), himFile);
+  const worldFile = agentFile({
     name: WORLD_AGENT, description: 'The world around 松山隆二', tools: ['finish'],
     body: `${scripts}\n${WORLD_NOTES}`,
-  }));
+  });
+  writeIfChanged(path.join(world, '.agents', 'agents', `${WORLD_AGENT}.md`), worldFile);
 
   const mcpFile = path.join(him, '.agents', 'mcp_config.json'); // earlier layout: no MCP for him any more
   if (fs.existsSync(mcpFile)) fs.rmSync(mcpFile);
@@ -145,7 +148,12 @@ export function prepareWorkspaces(config) {
   const himSchema = path.join(root, 'him-schema.json'), worldSchema = path.join(root, 'world-schema.json');
   writeIfChanged(himSchema, JSON.stringify(himSchemaFor(withMemory)));
   writeIfChanged(worldSchema, JSON.stringify(WORLD_SCHEMA));
-  return { him, world, settingsFile, himSchema, worldSchema, himAgent: HIM_AGENT, worldAgent: WORLD_AGENT };
+  // A running agy conversation keeps the agent text it started with, so a changed card or notes start a new one.
+  const digest = (...parts) => crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16);
+  return {
+    him, world, settingsFile, himSchema, worldSchema, himAgent: HIM_AGENT, worldAgent: WORLD_AGENT,
+    himPrompt: digest(himFile, JSON.stringify(himSchemaFor(withMemory))), worldPrompt: digest(worldFile, JSON.stringify(WORLD_SCHEMA)),
+  };
 }
 
 const statusLine = s => (s ? `${SIDE_JA[s.side] || s.side}・${[s.place, s.doing].filter(Boolean).join('・')}${s.until ? `（${s.until}まで）` : ''}` : null);

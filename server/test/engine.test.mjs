@@ -1,4 +1,5 @@
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { createStore } from '../store.mjs';
 import { createEngine } from '../rounds.mjs';
@@ -228,4 +229,38 @@ test('the world conversation is renewed on its own size', async () => {
   assert.deepEqual(himIds, [null, 'him']);
   assert.equal(store.get('state').worldContext, 20_000);
   engine.stop();
+});
+
+test('a changed card starts a new conversation for him, with the recent record; unchanged, it carries on', async () => {
+  const script = async (request, n) => ({
+    conversationId: request.conversationId || `conv-${n}`,
+    usage: { input_tokens: 1000 },
+    structured: { messages: [`返事${n}`], status: { side: 'here', place: '研究室', doing: `作業${n}`, until: '23:00' } },
+  });
+  const { config, store, runtime, engine } = setup({ script });
+  for (const line of ['一つ目', '二つ目']) { engine.addUserMessage(line); await wait(60); await engine.idle(); }
+  engine.stop();
+  assert.equal(runtime.calls[1].conversationId, 'conv-1');
+  // The server restarts on the same card: same conversation.
+  const same = createEngine({ config, store, runtime, workspaces: prepareWorkspaces(config), log: quiet, delay: async () => {} });
+  same.addUserMessage('三つ目'); await wait(60); await same.idle();
+  same.stop();
+  assert.equal(runtime.calls[2].conversationId, 'conv-1', 'unchanged card: carries on');
+  // A line is added to the card: the old conversation still holds the old card, so a new one starts.
+  fs.appendFileSync(config.cardFile, '\n- one more line about her');
+  const changed = createEngine({ config, store, runtime, workspaces: prepareWorkspaces(config), log: quiet, delay: async () => {} });
+  changed.addUserMessage('四つ目'); await wait(60); await changed.idle();
+  changed.addUserMessage('五つ目'); await wait(60); await changed.idle();
+  changed.stop();
+  assert.equal(runtime.calls[3].conversationId, null, 'changed card: new conversation');
+  assert.match(runtime.calls[3].prompt, /^【これまで】[\s\S]*彼女「三つ目」/);
+  assert.equal(runtime.calls[4].conversationId, 'conv-4', 'then it carries on');
+});
+
+test('a conversation from before the card check is renewed once', async () => {
+  const { store, runtime, engine } = setup();
+  store.update('state', s => ({ ...s, himConversation: 'old-conv', himContext: 5000 }));
+  engine.addUserMessage('ただいま'); await wait(60); await engine.idle();
+  engine.stop();
+  assert.equal(runtime.calls[0].conversationId, null);
 });

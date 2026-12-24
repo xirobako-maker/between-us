@@ -57,7 +57,9 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
   function renewing(side) {
     const s = state();
     if (!s[`${side}Conversation`]) return false;
-    return (s[`${side}Context`] || 0) >= config.sessionTokens || (s[`${side}Failures`] || 0) >= 2;
+    // A conversation keeps the card and notes it started with: when they changed (or it predates the check), start afresh.
+    const promptChanged = Boolean(workspaces[`${side}Prompt`]) && s[`${side}Prompt`] !== workspaces[`${side}Prompt`];
+    return promptChanged || (s[`${side}Context`] || 0) >= config.sessionTokens || (s[`${side}Failures`] || 0) >= 2;
   }
 
   // The recent record, for the first turn of a new conversation of his. Only what he has already seen.
@@ -119,13 +121,13 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       recentWorld: store.get('worldLog').slice(-8),
     });
     const renew = renewing('world');
-    if (renew) log.info?.(`[round] new conversation for the world (context ${state().worldContext}, failures ${state().worldFailures})`);
+    if (renew) log.info?.(`[round] new conversation for the world (context ${state().worldContext}, failures ${state().worldFailures}, scripts or notes ${state().worldPrompt === workspaces.worldPrompt ? "unchanged" : "changed"})`);
     const conversationId = renew ? null : state().worldConversation;
     const result = await runtime.run({
       workspace: workspaces.world, agent: workspaces.worldAgent, prompt, conversationId,
       schemaFile: workspaces.worldSchema, settingsFile: workspaces.settingsFile, model: config.modelWorld,
     });
-    setState({ worldConversation: result.conversationId || conversationId, worldContext: result.usage?.input_tokens || 0, worldFailures: 0 });
+    setState({ worldConversation: result.conversationId || conversationId, worldContext: result.usage?.input_tokens || 0, worldFailures: 0, worldPrompt: workspaces.worldPrompt });
     const happening = clip(result.structured?.happening, 4000);
     if (happening) store.update('worldLog', log => [...log, { at: now.toISOString(), text: happening, deliveredAt: null }].slice(-500));
   }
@@ -138,7 +140,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       if (kind === 'heartbeat') await worldStep(now);
       stage = 'him';
       const renew = renewing('him');
-      if (renew) log.info?.(`[round] new conversation for him (context ${state().himContext}, failures ${state().himFailures})`);
+      if (renew) log.info?.(`[round] new conversation for him (context ${state().himContext}, failures ${state().himFailures}, card or notes ${state().himPrompt === workspaces.himPrompt ? "unchanged" : "changed"})`);
       const conversationId = renew ? null : state().himConversation;
       const newMessages = unseen();
       const pendingWorld = store.get('worldLog').filter(w => !w.deliveredAt);
@@ -168,6 +170,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         himConversation: result.conversationId || conversationId,
         himContext: result.usage?.input_tokens || 0,
         himFailures: 0,
+        himPrompt: workspaces.himPrompt,
         himSessions: (state().himSessions || 0) + (started ? 1 : 0),
         himRenewedAt: renew ? now.toISOString() : state().himRenewedAt,
         seenUserUntil: newMessages.at(-1)?.date || state().seenUserUntil,

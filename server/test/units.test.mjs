@@ -181,3 +181,18 @@ test('behind a proxy (PUBLIC_URL) the server counts as public: password required
   assert.match(checkConfig(proxied).join(), /APP_PASSWORD is required/);
   assert.deepEqual(checkConfig(loadConfig({ host: '127.0.0.1', publicUrl: 'https://example.test', appPassword: 'x'.repeat(12) })), []);
 });
+
+test('prompt fingerprints: the card changes only his, the scripts only the world', () => {
+  const config = tempConfig();
+  const a = prepareWorkspaces(config);
+  assert.equal(prepareWorkspaces(config).himPrompt, a.himPrompt, 'stable');
+  fs.appendFileSync(config.cardFile, '\nnew line');
+  const b = prepareWorkspaces(config);
+  assert.notEqual(b.himPrompt, a.himPrompt);
+  assert.equal(b.worldPrompt, a.worldPrompt);
+  fs.appendFileSync(config.worldFile, '\nnew game');
+  const c = prepareWorkspaces(config);
+  assert.equal(c.himPrompt, b.himPrompt);
+  assert.notEqual(c.worldPrompt, b.worldPrompt);
+  assert.notEqual(prepareWorkspaces({ ...config, ombreUrl: 'http://x', ombreToken: 't' }).himPrompt, c.himPrompt, 'memory on changes his notes and schema');
+});
