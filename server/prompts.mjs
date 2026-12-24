@@ -17,7 +17,7 @@ These notes describe how the days come to you here; they are not about who you a
 - She and you talk by phone messages. What reaches her is only what you send.
 - Reply with the JSON the turn asks for:
   - \`messages\`: what you send her now, one string per message. An empty list means you send nothing this time.
-  - \`status\`: where you are and what you are doing in your day: what takes up this stretch of time. Messages with her are already in the conversation and are not a status of their own. \`until\` is the time (HH:MM) you expect that to last; the next turn comes then, or earlier if she writes. \`side\` is "here" for this world, "there" for the place the survivors described.
+  - \`status\`: where you are and what you are doing in your day: what takes up this stretch of time. Messages with her are already in the conversation and are not a status of their own. \`until\` is the time (HH:MM) you expect that to last; the next turn comes then, or earlier if she writes while you have your phone. \`side\` is "here" for this world, "there" for the place the survivors described. \`phone\` is whether you look at your phone during this stretch: "free" if you do, "away" if you will not. While you are away, what she writes waits, and you read it all when the stretch ends.
   - \`word_photo\`: if there is something in front of you that you want to keep, written down the way it looks. Leave it out otherwise.
 - Write messages, status and word photos in Japanese.
 - You can search the web (search_web). Files and the shell are not available here.
@@ -51,8 +51,9 @@ export const HIM_SCHEMA = {
         place: { type: 'string' },
         doing: { type: 'string' },
         until: { type: 'string', description: 'HH:MM' },
+        phone: { type: 'string', enum: ['free', 'away'] },
       },
-      required: ['side', 'place', 'doing', 'until'],
+      required: ['side', 'place', 'doing', 'until', 'phone'],
     },
     word_photo: {
       type: 'object',
@@ -156,7 +157,7 @@ export function prepareWorkspaces(config) {
   };
 }
 
-const statusLine = s => (s ? `${SIDE_JA[s.side] || s.side}・${[s.place, s.doing].filter(Boolean).join('・')}${s.until ? `（${s.until}まで）` : ''}` : null);
+const statusLine = s => (s ? `${SIDE_JA[s.side] || s.side}・${[s.place, s.doing].filter(Boolean).join('・')}${s.until ? `（${s.until}まで${s.phone === 'away' ? '、スマホは見ない' : ''}）` : s.phone === 'away' ? '（スマホは見ない）' : ''}` : null);
 
 function messageLine(m, now, tz) {
   const at = new Date(m.date);

@@ -44,3 +44,11 @@ html.home-app{--home-top:calc(env(safe-area-inset-top) + 24px)}
 
 /* Connected: the "later connection" explainer no longer applies. */
 .server-linked section[aria-labelledby="home-heading"] .settings-details{display:none}
+
+/* Japanese text (marked by server-link.js): kanji and kana from one Japanese mincho, Latin as before. */
+[lang="ja"]{font-family:'Times New Roman','Hiragino Mincho ProN','Hiragino Mincho Pro','Yu Mincho',YuMincho,'Noto Serif JP','Songti SC',serif!important}
+
+/* Keyboard up on the chat (server-link.js): nothing below the chat for the page to scroll to. */
+html.keyboard-pinned,html.keyboard-pinned body{overflow:hidden;overscroll-behavior:none}
+html.keyboard-pinned .app{min-height:0}
+html.keyboard-pinned main{padding-bottom:0}

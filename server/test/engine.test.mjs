@@ -264,3 +264,46 @@ test('a conversation from before the card check is renewed once', async () => {
   engine.stop();
   assert.equal(runtime.calls[0].conversationId, null);
 });
+
+test('while she is typing, his reply waits; then her lines become one turn', async () => {
+  const { runtime, engine } = setup();
+  engine.addUserMessage('一つ目');
+  engine.noteTyping(); // she goes straight on to the next line
+  for (let i = 0; i < 6; i++) { await wait(30); engine.noteTyping(); }
+  assert.equal(runtime.calls.length, 0, 'still typing: no turn yet');
+  engine.addUserMessage('二つ目');
+  await wait(150); await engine.idle();
+  engine.stop();
+  assert.equal(runtime.calls.length, 1);
+  assert.match(runtime.calls[0].prompt, /「一つ目」\n.*「二つ目」/);
+});
+
+test('typing does not hold his reply forever', async () => {
+  const { runtime, engine } = setup();
+  engine.addUserMessage('ずっと打ってる');
+  for (let i = 0; i < 22; i++) { await wait(30); engine.noteTyping(); }
+  await engine.idle();
+  engine.stop();
+  assert.equal(runtime.calls.length, 1, 'answered once the longest hold had passed');
+});
+
+test('his phone away: her messages wait for the heartbeat at his time, and he reads them all then', async () => {
+  const script = async (request, n) => (request.workspace.endsWith('world')
+    ? { conversationId: 'w', structured: { happening: '' } }
+    : { conversationId: request.conversationId || `c${n}`, usage: { input_tokens: 100 }, structured: { messages: [`返事${n}`], status: { side: 'there', place: '闘技場', doing: 'げぇむの最中', until: '23:00', phone: n === 1 ? 'away' : 'free' } } });
+  const { store, runtime, engine } = setup({ script, config: { heartbeat: true } });
+  engine.addUserMessage('今から？'); await wait(60); await engine.idle();
+  assert.equal(store.get('presence').at(-1).phone, 'away');
+  assert.equal(engine.away, true);
+  engine.addUserMessage('気をつけて');
+  engine.addUserMessage('終わったら教えて');
+  await wait(200); await engine.idle();
+  assert.equal(runtime.calls.length, 1, 'no turn while his phone is away');
+  engine.runNow('heartbeat'); await wait(20); await engine.idle();
+  engine.stop();
+  const him = runtime.calls.filter(c => !c.workspace.endsWith('world'));
+  assert.equal(him.length, 2);
+  assert.match(him[1].prompt, /「気をつけて」\n.*「終わったら教えて」/, 'both read at once');
+  assert.match(him[1].prompt, /【前回のあなた】.*スマホは見ない/);
+  assert.equal(engine.away, false, 'he put it back: replies as usual');
+});

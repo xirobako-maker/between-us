@@ -35,7 +35,7 @@ test('his answer is checked: blank messages dropped, bad status ignored, long te
   });
   assert.deepEqual(out.messages.slice(0, 1), ['着いた。']);
   assert.equal(out.messages[1].length, 4000);
-  assert.deepEqual(out.status, { side: 'there', place: '廃ビル', doing: '待つ', until: '18:30' });
+  assert.deepEqual(out.status, { side: 'there', place: '廃ビル', doing: '待つ', until: '18:30', phone: 'free' });
   assert.deepEqual(out.wordPhoto, { place: '屋上', text: '空が近い。' });
   assert.equal(cleanHimOutput({ messages: [], status: { side: 'moon', place: 'x' } }).status, null);
   assert.equal(cleanHimOutput({ messages: [], word_photo: { place: 'x', text: ' ' } }).wordPhoto, null);
@@ -195,4 +195,16 @@ test('prompt fingerprints: the card changes only his, the scripts only the world
   assert.equal(c.himPrompt, b.himPrompt);
   assert.notEqual(c.worldPrompt, b.worldPrompt);
   assert.notEqual(prepareWorkspaces({ ...config, ombreUrl: 'http://x', ombreToken: 't' }).himPrompt, c.himPrompt, 'memory on changes his notes and schema');
+});
+
+test('the phone in his status: away or free, shown back to him; in the schema', () => {
+  assert.equal(cleanHimOutput({ messages: [], status: { side: 'here', place: '大学', doing: '講義', until: '15:00', phone: 'away' } }).status.phone, 'away');
+  assert.equal(cleanHimOutput({ messages: [], status: { side: 'here', place: '大学', doing: '講義', until: '15:00' } }).status.phone, 'free', 'missing: free');
+  const turn = himTurn({ tz: 'Asia/Tokyo', lastStatus: { side: 'here', place: '大学', doing: '講義', until: '15:00', phone: 'away' } });
+  assert.match(turn, /（15:00まで、スマホは見ない）/);
+  assert.doesNotMatch(himTurn({ tz: 'Asia/Tokyo', lastStatus: { side: 'here', place: '大学', doing: '講義', until: '15:00', phone: 'free' } }), /スマホ/);
+  const ws = prepareWorkspaces(tempConfig());
+  const schema = JSON.parse(fs.readFileSync(ws.himSchema, 'utf8'));
+  assert.deepEqual(schema.properties.status.properties.phone.enum, ['free', 'away']);
+  assert.ok(schema.properties.status.required.includes('phone'));
 });

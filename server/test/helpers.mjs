@@ -11,7 +11,7 @@ export function tempConfig(overrides = {}) {
   fs.writeFileSync(worldFile, '# WORLD SCRIPTS\nsecret game script');
   return loadConfig({
     dataDir: path.join(dir, 'data'), cardFile, worldFile, runtime: 'fake', appPassword: '', host: '127.0.0.1',
-    heartbeat: false, replyDebounceMs: 20, ombreUrl: '', ombreToken: '', ombreDashboardPassword: '',
+    heartbeat: false, replyDebounceMs: 20, typingHoldMs: 60, replyMaxHoldMs: 400, ombreUrl: '', ombreToken: '', ombreDashboardPassword: '',
     publicUrl: '', timeZone: 'Asia/Tokyo', webSearch: true, ...overrides,
   });
 }

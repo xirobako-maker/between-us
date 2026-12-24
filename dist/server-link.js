@@ -114,6 +114,13 @@ let seenTimer=null;
 function reportSeen(){
  const tell=()=>{if(!linked)return;fetch('/api/seen',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({visible:document.visibilityState==='visible'})}).catch(()=>{});};
  if(seenTimer)return;tell();
+ // While she types, the server holds his reply (she may be writing the next one). One ping every 3 s at most.
+ let typedAt=0;
+ document.getElementById('message')?.addEventListener('input',e=>{
+  if(!linked||!e.target.value.trim()||Date.now()-typedAt<3000)return;
+  typedAt=Date.now();
+  fetch('/api/typing',{method:'POST',credentials:'same-origin',keepalive:true}).catch(()=>{});
+ });
  document.addEventListener('visibilitychange',tell);window.addEventListener('pagehide',()=>{if(linked)fetch('/api/seen',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'Content-Type':'application/json'},body:'{"visible":false}'}).catch(()=>{});});
  seenTimer=setInterval(()=>{if(document.visibilityState==='visible')tell();},30000);
 }
@@ -225,4 +232,59 @@ window.betweenServer={send,decorateMemoryRoom,get linked(){return linked;}};
  }catch{}
 })();
 window.addEventListener('online',flush);
+})();
+
+// Japanese text gets lang="ja", so kanji and kana come from the same Japanese font. The page is lang="zh-CN":
+// without this, phones without the Chinese serif fill kanji from a Chinese font and kana from a Japanese one.
+(()=>{
+ const KANA=/[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]/;
+ const SKIP=new Set(['SCRIPT','STYLE','svg','path','TEXTAREA','INPUT']);
+ // Only the element whose own text has kana: never a container (body once got marked by a passing toast).
+ const ownKana=el=>[...el.childNodes].some(n=>n.nodeType===3&&KANA.test(n.data));
+ const mark=el=>{
+  if(!el||SKIP.has(el.tagName)||el===document.body||el===document.documentElement)return;
+  const ja=ownKana(el);
+  if(ja&&el.lang!=='ja'){el.lang='ja';el.dataset.autoLang='1';}
+  else if(!ja&&el.dataset.autoLang){el.removeAttribute('lang');delete el.dataset.autoLang;}
+ };
+ const scan=root=>{
+  if(root.nodeType===3){mark(root.parentElement);return;}
+  if(root.nodeType!==1)return;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>KANA.test(n.data)?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT});
+  for(let n=walker.nextNode();n;n=walker.nextNode())mark(n.parentElement);
+ };
+ scan(document.body);
+ new MutationObserver(list=>{
+  for(const m of list){
+   if(m.type==='characterData'){mark(m.target.parentElement);continue;}
+   m.addedNodes.forEach(scan);
+   if(m.target.nodeType===1&&m.target.dataset?.autoLang)mark(m.target);
+  }
+ }).observe(document.body,{childList:true,subtree:true,characterData:true});
+ // What she types: Japanese while she writes Japanese.
+ document.addEventListener('input',e=>{const t=e.target;if(t.matches?.('textarea,input[type="text"],input:not([type])')){if(KANA.test(t.value))t.lang='ja';else t.removeAttribute('lang');}});
+})();
+
+// iOS keyboard on the chat: WebKit pans the whole page up to show the box while fitChatViewport (scenes.js)
+// shrinks the chat to the visible height, so the screen jumps. While the keyboard is up on the chat, keep the page
+// at the top, pin the chat to what is visible (header at the top, box on the keyboard) and keep the latest line in sight.
+(()=>{
+ const vv=window.visualViewport,view=document.getElementById('talk-view'),box=document.getElementById('message');
+ if(!vv||!view||!box)return;
+ const stream=()=>view.querySelector('.chat-stream');
+ let atBottom=true;
+ const remember=()=>{const s=stream();atBottom=!s||s.scrollHeight-s.scrollTop-s.clientHeight<48;};
+ box.addEventListener('pointerdown',remember);box.addEventListener('focus',remember);
+ const pin=()=>{
+  const on=document.body.classList.contains('chat-keyboard')&&document.body.dataset.page==='talk';
+  document.documentElement.classList.toggle('keyboard-pinned',on);
+  if(!on){view.style.removeProperty('transform');return;}
+  if(window.scrollY)window.scrollTo(0,0);
+  if(vv.offsetTop)view.style.transform=`translateY(${vv.offsetTop}px)`;else view.style.removeProperty('transform');
+  if(atBottom){const s=stream();if(s)s.scrollTop=s.scrollHeight;}
+ };
+ const soon=()=>requestAnimationFrame(pin);
+ vv.addEventListener('resize',soon);vv.addEventListener('scroll',soon);
+ window.addEventListener('scroll',()=>{if(document.documentElement.classList.contains('keyboard-pinned'))soon();},{passive:true});
+ box.addEventListener('blur',()=>setTimeout(pin,150));
 })();

@@ -121,6 +121,10 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
       try { return send(res, 200, { enabled: true, memories: await ombre.list() }); }
       catch (error) { log.error?.(`[ombre] ${error.message}`); return send(res, 502, { enabled: true, error: '记忆库暂时连不上' }); }
     }
+    if (route === 'POST /api/typing') {
+      engine.noteTyping();
+      return send(res, 200, { ok: true });
+    }
     if (route === 'POST /api/seen') {
       const body = await readBody(req).catch(() => ({}));
       herLookingUntil = body.visible ? Date.now() + 75_000 : 0;

@@ -1,5 +1,6 @@
 // The round engine. Two kinds of turn:
-//   reply     — she wrote; after a short pause (she often sends several in a row) he gets a turn.
+//   reply     — she wrote; once she has stopped sending and typing for a moment he gets a turn, unless his
+//               status says his phone is away: then her messages wait for the heartbeat at his `until`.
 //   heartbeat — the time he gave in `status.until` has come; the world takes a step first, then he does.
 // One turn at a time. Whatever arrives during a turn waits for the next one.
 import { EventEmitter } from 'node:events';
@@ -19,7 +20,7 @@ export function cleanHimOutput(raw) {
   const messages = (Array.isArray(raw.messages) ? raw.messages : []).map(m => clip(m, 4000)).filter(Boolean);
   const s = raw.status && typeof raw.status === 'object' ? raw.status : null;
   const status = s && ['here', 'there'].includes(s.side) && (clip(s.place, 60) || clip(s.doing, 120))
-    ? { side: s.side, place: clip(s.place, 60), doing: clip(s.doing, 120), until: clip(s.until, 5) }
+    ? { side: s.side, place: clip(s.place, 60), doing: clip(s.doing, 120), until: clip(s.until, 5), phone: s.phone === 'away' ? 'away' : 'free' }
     : null;
   const w = raw.word_photo && typeof raw.word_photo === 'object' ? raw.word_photo : null;
   const wordPhoto = w && clip(w.text, 800) ? { place: clip(w.place, 60), text: clip(w.text, 800) } : null;
@@ -78,7 +79,26 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
   function scheduleReply(ms = config.replyDebounceMs) {
     if (stopped) return;
     clearTimeout(replyTimer);
-    replyTimer = setTimeout(() => enqueue('reply'), ms);
+    replyTimer = setTimeout(replyDue, ms);
+  }
+
+  // She may be typing the next one: wait while she types, but not past a few minutes after her first unread line.
+  let lastTypingAt = 0;
+  function replyDue() {
+    const quietFor = Date.now() - lastTypingAt, oldest = unseen()[0];
+    const waited = oldest ? Date.now() - new Date(oldest.date).getTime() : 0;
+    if (quietFor < config.typingHoldMs && waited < config.replyMaxHoldMs) {
+      replyTimer = setTimeout(replyDue, config.typingHoldMs - quietFor);
+      return;
+    }
+    enqueue('reply');
+  }
+
+  // His last status put the phone away and his `until` is still ahead: her messages wait for that heartbeat.
+  // Without heartbeats nothing would ever come back for them, so then he is never away.
+  function away() {
+    const last = store.get('presence').at(-1), at = state().nextWakeAt;
+    return Boolean(config.heartbeat && last?.phone === 'away' && at && new Date(at) > Date.now());
   }
 
   function scheduleWake() {
@@ -101,7 +121,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         const kind = queue.has('heartbeat') ? 'heartbeat' : 'reply';
         queue.delete(kind);
         if (kind === 'heartbeat') queue.delete('reply'); // her messages ride along with the heartbeat
-        if (kind === 'reply' && !unseen().length) continue;
+        if (kind === 'reply' && (!unseen().length || away())) continue;
         await round(kind);
       }
     } finally {
@@ -215,7 +235,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     const last = store.get('presence').at(-1);
     const same = last && last.side === status.side && last.place === status.place && last.doing === status.doing;
     if (same) {
-      store.update('presence', list => list.map((p, i) => (i === list.length - 1 ? { ...p, until: status.until } : p)));
+      store.update('presence', list => list.map((p, i) => (i === list.length - 1 ? { ...p, until: status.until, phone: status.phone } : p)));
       return;
     }
     const entry = { ...status, at };
@@ -248,8 +268,17 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       const message = { id: clientId && /^[\w-]{8,100}$/.test(clientId) ? clientId : newId(), role: 'user', text: clean, date: new Date().toISOString() };
       store.update('messages', list => [...list, message]);
       events.emit('message', message);
-      scheduleReply();
+      if (away()) log.info?.(`[round] she wrote while his phone is away; he reads it at ${state().nextWakeAt}`);
+      else scheduleReply();
       return message;
+    },
+    // The page reports that she is typing: a reply that is due waits a little longer.
+    noteTyping() {
+      lastTypingAt = Date.now();
+    },
+    // His phone is away (his last status said so and his time has not come).
+    get away() {
+      return away();
     },
     // The page reports her phone's time zone; his clock follows it. Returns true when it changed.
     setTimeZone(tz) {

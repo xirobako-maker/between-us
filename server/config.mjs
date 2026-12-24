@@ -39,6 +39,8 @@ export function loadConfig(overrides = {}) {
     appPassword: env.APP_PASSWORD || '',
     heartbeat: env.HEARTBEAT === 'on',
     replyDebounceMs: num(env.REPLY_DEBOUNCE_MS, 6000),
+    typingHoldMs: num(env.TYPING_HOLD_MS, 10000),
+    replyMaxHoldMs: num(env.REPLY_MAX_HOLD_MS, 180000),
     ombreUrl: (env.OMBRE_URL || '').replace(/\/+$/, ''),
     ombreToken: env.OMBRE_MCP_TOKEN || '',
     ombreDashboardPassword: env.OMBRE_DASHBOARD_PASSWORD || '',
