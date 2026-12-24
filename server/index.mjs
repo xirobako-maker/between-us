@@ -14,6 +14,7 @@ import { createFakeRuntime } from './fake-runtime.mjs';
 import { createOmbreReader } from './ombre.mjs';
 import { createPush } from './push.mjs';
 import { createMemory } from './memory.mjs';
+import { createWorldMemory, geminiEmbedder } from './world-memory.mjs';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -28,7 +29,9 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
   const workspaces = prepareWorkspaces(config);
   runtime ||= config.runtime === 'fake' ? createFakeRuntime({ delayMs: config.fakeDelayMs }) : createAgyRuntime(config, log);
   const memory = createMemory(config, { log, ...(fetchImpl ? { fetchImpl } : {}) });
-  const engine = createEngine({ config, store, runtime, workspaces, memory, log });
+  const embed = config.geminiKey ? geminiEmbedder({ apiKey: config.geminiKey, model: config.embedModel, ...(fetchImpl ? { fetchImpl } : {}) }) : null;
+  const worldMemory = config.worldMemory ? createWorldMemory({ store, embed, log }) : null;
+  const engine = createEngine({ config, store, runtime, workspaces, memory, worldMemory, log });
   const ombre = createOmbreReader(config);
   const push = createPush({ config, store, log, ...(fetchImpl ? { fetchImpl } : {}) });
   // While her page is open and in front, it says so every half minute; his messages are then not pushed.
@@ -36,6 +39,12 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
   engine.events.on('message', message => {
     if (message.role !== 'assistant' || Date.now() < herLookingUntil) return;
     push.send({ body: message.text, tag: `msg-${message.id}`, url: '/#talk', timestamp: Date.parse(message.date) || Date.now() }).catch(() => {});
+  });
+  // Mail to her is pushed whether or not her page is open: it lands in the mailbox, not in the chat.
+  engine.events.on('mail', mail => {
+    if (mail.to !== 'her') return;
+    const body = `${mail.from === 'him' ? '' : `${mail.from}より　`}✉ ${mail.subject || '（件名なし）'}`;
+    push.send({ body, tag: `mail-${mail.id}`, url: '/#piece-within', timestamp: Date.parse(mail.date) || Date.now() }).catch(() => {});
   });
 
   const secretFile = path.join(config.dataDir, 'secret');
@@ -61,7 +70,7 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
     const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of clients) res.write(chunk);
   };
-  for (const event of ['message', 'presence', 'word-photo', 'round']) engine.events.on(event, data => broadcast(event, data));
+  for (const event of ['message', 'presence', 'word-photo', 'round', 'mail']) engine.events.on(event, data => broadcast(event, data));
   const ping = setInterval(() => broadcast('ping', Date.now()), 25_000);
   ping.unref();
 
@@ -97,8 +106,10 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
       const s = store.get('state');
       return send(res, 200, {
         messages: store.get('messages').slice(-3000),
-        presence: store.get('presence').slice(-500),
-        wordPhotos: store.get('wordPhotos'),
+        // What he wrote while his phone reached nothing never reached her.
+        presence: store.get('presence').filter(p => !p.hidden).slice(-500),
+        wordPhotos: store.get('wordPhotos').filter(p => !p.hidden),
+        mails: engine.mailsForHer(),
         running: engine.running,
         nextWakeAt: config.heartbeat ? s.nextWakeAt : null,
         lastError: s.lastError,
@@ -108,6 +119,15 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
       const body = await readBody(req);
       try { return send(res, 200, { message: engine.addUserMessage(body.text, body.id) }); }
       catch (error) { return send(res, 400, { error: error.message }); }
+    }
+    if (route === 'POST /api/mail') {
+      const body = await readBody(req).catch(() => ({}));
+      try { return send(res, 200, { mail: engine.addUserMail(body) }); }
+      catch (error) { return send(res, 400, { error: error.message }); }
+    }
+    if (route === 'POST /api/mail/read') {
+      const body = await readBody(req).catch(() => ({}));
+      return send(res, 200, { ok: true, marked: engine.markMailRead(Array.isArray(body.ids) ? body.ids.slice(0, 500) : []) });
     }
     if (route === 'GET /api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -184,7 +204,7 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
     }
   });
   server.on('close', () => { engine.stop(); clearInterval(ping); for (const c of clients) c.end(); });
-  return { server, engine, store, runtime, workspaces, memory };
+  return { server, engine, store, runtime, workspaces, memory, worldMemory };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

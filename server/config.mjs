@@ -41,9 +41,17 @@ export function loadConfig(overrides = {}) {
     replyDebounceMs: num(env.REPLY_DEBOUNCE_MS, 6000),
     typingHoldMs: num(env.TYPING_HOLD_MS, 10000),
     replyMaxHoldMs: num(env.REPLY_MAX_HOLD_MS, 180000),
+    talkFollowMs: num(env.TALK_FOLLOW_MS, 60000), // after he says something out loud, the world answers this soon
+    talkChainMax: num(env.TALK_CHAIN_MAX, 8), // quick rounds in a row at most
+    worldMailDelayMs: num(env.WORLD_MAIL_DELAY_MS, 180000), // her mail to someone here reaches the world this soon
+    tickMs: num(env.TICK_MS, 30000), // how often mail and things set for later are checked
     ombreUrl: (env.OMBRE_URL || '').replace(/\/+$/, ''),
     ombreToken: env.OMBRE_MCP_TOKEN || '',
     ombreDashboardPassword: env.OMBRE_DASHBOARD_PASSWORD || '',
+    // The world's memory (world-memory.mjs): words alone without a key; with one, Gemini embeddings too.
+    worldMemory: env.WORLD_MEMORY !== 'off',
+    geminiKey: env.GEMINI_API_KEY || '',
+    embedModel: env.EMBED_MODEL || 'gemini-embedding-2',
     ...overrides,
   };
   // Only a loopback address with no proxy in front counts as private (no password, manual rounds allowed).

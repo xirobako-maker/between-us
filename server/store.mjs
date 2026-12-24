@@ -8,7 +8,12 @@ const DEFAULTS = {
   messages: [], // {id, role:'user'|'assistant', text, date}
   presence: [], // {side, place, doing, at, until}
   wordPhotos: [], // {id, side, place, text, at}
-  worldLog: [], // {at, text, deliveredAt}
+  worldLog: [], // {id, at, kind:'around'|'offstage'|'said'|'sent'|'to_him', who?, to?, from?, text, toHim?, importance?, deliveredAt}; the last 1000
+  worldArchive: [], // older world lines, moved out of worldLog, still remembered (world-memory.mjs)
+  worldVectors: { model: '', dims: 0, floor: null, vectors: {} }, // id → int8 vector in base64 (world-memory.mjs)
+  mails: [], // {id, from:'her'|'him'|name, to:'her'|'him'|name, subject, text, date, sentAt, readAt, replyTo}
+  scheduled: [], // what the world set for later: {id, at, who, place, text, toHim, status:'pending'|'woke'|'done'}
+  ledger: [], // what the world settled: {at, who, topic, fact}
   state: {
     himConversation: null,
     worldConversation: null,
@@ -22,6 +27,10 @@ const DEFAULTS = {
     nextWakeAt: null,
     lastRoundAt: null,
     lastError: null,
+    link: 'open', // what his phone reaches: 'open', 'cut' (across, before his first game is through), 'her' (only her)
+    worldAt: null, // the world's last turn
+    seenMailUntil: null, // date of the last mail of hers to him he has been given
+    talkChain: 0, // quick rounds in a row while he is talking with someone there
   },
   pushSubscriptions: [],
 };

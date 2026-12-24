@@ -78,6 +78,7 @@ function open(){
  source.addEventListener('message',e=>addLive(JSON.parse(e.data)));
  source.addEventListener('presence',e=>{try{window.betweenPresence?.restore([JSON.parse(e.data)]);}catch{}});
  source.addEventListener('word-photo',e=>{try{window.betweenWordPhotos?.restore([JSON.parse(e.data)]);}catch{}});
+ source.addEventListener('mail',e=>{try{const m=JSON.parse(e.data);setMails([...mails.filter(x=>x.id!==m.id),m]);}catch{}});
  source.addEventListener('round',e=>{
   const r=JSON.parse(e.data);
   showTyping(Boolean(r.running&&r.kind==='reply'));
@@ -90,6 +91,7 @@ async function refresh(){
  syncMessages(state.messages||[]);
  try{window.betweenPresence?.restore(state.presence||[]);}catch{}
  try{window.betweenWordPhotos?.restore(state.wordPhotos||[]);}catch{}
+ setMails(state.mails||[]);
  showTyping(Boolean(state.running));
  if(state.lastError&&!state.running)setDraftStatus('上一轮没接通 · 稍后会自动再试');
 }
@@ -100,6 +102,9 @@ async function connect(){
  setDraftStatus('已连接');
  markRows();setupPush();reportSeen();
  await refresh();open();flush();
+ // A room opened before the link came up (straight from #piece-…) gets its server parts now.
+ const letters=document.querySelector('.feature-within .feature-body');if(letters&&!letters.querySelector('.mail-tabs'))decorateLetterRoom(letters);
+ const memory=document.querySelector('.feature-touch .feature-body');if(memory&&!memory.querySelector('.memory-source'))decorateMemoryRoom(memory);
 }
 
 /* --- settings: what is connected --- */
@@ -220,7 +225,79 @@ async function loadHis(panel){
  }catch(error){panel.lastChild.textContent=error.message==='login required'?'请先登录。':'记忆库暂时连不上。';}
 }
 
-window.betweenServer={send,decorateMemoryRoom,get linked(){return linked;}};
+// LETTERS — the mailbox: mail from him and from people in his world, her own mail, and (from before) letters
+// sealed on this device. Mail lives on the server; sealed letters stay local.
+let mails=[],mailView=null;
+const himName=()=>prefs?.partnerName||'他';
+const who=x=>x==='him'?himName():x==='her'?'我':x;
+const when=v=>{try{return new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v));}catch{return '';}};
+function setMails(list){
+ mails=list.filter(m=>m&&m.id).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+ document.body.classList.toggle('has-unread-mail',mails.some(m=>m.to==='her'&&!m.readAt));
+ mailView?.draw();
+}
+const mailDialog=node('dialog','letter-read-dialog mail-read-dialog');document.body.append(mailDialog);
+function decorateLetterRoom(root){
+ if(!linked||!root)return;
+ const own=[...root.children];
+ const tabs=node('div','memory-source mail-tabs');tabs.setAttribute('role','tablist');
+ const names={inbox:'收件',sent:'已发送',sealed:'未寄出'},buttons={};
+ for(const k of Object.keys(names)){const b=node('button','',names[k]);b.type='button';b.setAttribute('role','tab');b.onclick=()=>select(k);buttons[k]=b;tabs.append(b);}
+ const panel=node('div','mailbox');
+ const bar=node('div','letter-intro');bar.append(node('span','','MAIL / BETWEEN US'));
+ const write=node('button','','写一封邮件 ↗');write.type='button';write.onclick=()=>compose();bar.append(write);
+ const form=node('form','letter-form mail-form');form.hidden=true;
+ form.innerHTML='<label class="mail-to-row"><span>收件人</span><select id="mail-to"></select></label><label class="sr-only" for="mail-subject">主题</label><input id="mail-subject" maxlength="120" placeholder="主题"><label class="sr-only" for="mail-body">内容</label><textarea id="mail-body" maxlength="10000" placeholder="想写的话。"></textarea><div class="letter-stamp"><button type="button" class="mail-cancel">先不写了</button><button type="submit">寄出 ↗</button></div>';
+ const list=node('div','letter-list mail-list'),note=node('p','feature-status');note.setAttribute('role','status');
+ panel.append(bar,form,list,note);
+ let tab='inbox',replyTo=null;
+ function compose(to='him',subject='',reply=null){
+  const select=form.querySelector('#mail-to');select.replaceChildren();
+  const people=[...new Set(mails.filter(m=>m.to==='her'&&m.from!=='him').map(m=>m.from))];
+  for(const v of ['him',...people]){const o=node('option','',who(v));o.value=v;select.append(o);}
+  select.value=to;form.querySelector('#mail-subject').value=subject;replyTo=reply;form.hidden=false;
+  form.querySelector(subject?'#mail-body':'#mail-subject').focus();
+ }
+ form.querySelector('.mail-cancel').onclick=()=>{form.reset();form.hidden=true;replyTo=null;};
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const text=form.querySelector('#mail-body').value.trim();if(!text){form.querySelector('#mail-body').focus();return;}
+  const send=form.querySelector('button[type=submit]');send.disabled=true;
+  try{
+   const r=await api('/api/mail',{method:'POST',body:JSON.stringify({id:crypto.randomUUID(),to:form.querySelector('#mail-to').value,subject:form.querySelector('#mail-subject').value.trim(),text,replyTo})});
+   setMails([...mails.filter(x=>x.id!==r.mail.id),r.mail]);form.reset();form.hidden=true;replyTo=null;select('sent');note.textContent='已寄出。';
+  }catch{note.textContent='没寄出去，稍后再试。';}
+  finally{send.disabled=false;}
+ };
+ function open(m){
+  mailDialog.replaceChildren();
+  mailDialog.append(node('p','feature-label',`${who(m.from)} → ${who(m.to)} · ${when(m.date)}`),node('h2','',m.subject||'（无主题）'),node('p','letter-read-body',m.text));
+  const actions=node('div','feature-actions');
+  if(m.to==='her'){const b=node('button','feature-button','回信');b.type='button';b.onclick=()=>{mailDialog.close();select('inbox');compose(m.from,/^re:/i.test(m.subject||'')?m.subject:`Re: ${m.subject||''}`.trim(),m.id);};actions.append(b);}
+  const close=node('button','feature-button','合上');close.type='button';close.onclick=()=>mailDialog.close();actions.append(close);
+  mailDialog.append(actions);mailDialog.showModal();
+  if(m.to==='her'&&!m.readAt){setMails(mails.map(x=>x.id===m.id?{...x,readAt:new Date().toISOString()}:x));api('/api/mail/read',{method:'POST',body:JSON.stringify({ids:[m.id]})}).catch(()=>{});}
+ }
+ function draw(){
+  const unread=mails.filter(m=>m.to==='her'&&!m.readAt).length;
+  buttons.inbox.textContent=unread?`收件 · ${unread}`:'收件';
+  if(tab==='sealed')return;
+  const rows=mails.filter(m=>tab==='inbox'?m.to==='her':m.from==='her').reverse();
+  list.replaceChildren();
+  if(!rows.length){list.append(node('p','feature-empty',tab==='inbox'?'还没有收到邮件。':'还没有寄出过邮件。'));return;}
+  for(const m of rows){
+   const b=node('button','sealed-letter mail-row'+(m.to==='her'&&!m.readAt?' unread':''));b.type='button';b.onclick=()=>open(m);
+   b.append(node('strong','',m.subject||'（无主题）'),node('span','',`${tab==='inbox'?'来自 '+who(m.from):'寄给 '+who(m.to)} · ${when(m.date)}`));
+   list.append(b);
+  }
+ }
+ function select(k){tab=k;for(const [key,b] of Object.entries(buttons))b.setAttribute('aria-selected',String(key===k));own.forEach(el=>el.hidden=k!=='sealed');panel.hidden=k==='sealed';note.textContent='';draw();}
+ root.prepend(tabs);root.append(panel);
+ mailView={draw,get alive(){return root.isConnected;}};
+ select('inbox');
+}
+
+window.betweenServer={send,decorateMemoryRoom,decorateLetterRoom,get linked(){return linked;}};
 
 (async()=>{
  try{

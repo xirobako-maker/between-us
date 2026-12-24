@@ -12,14 +12,20 @@ const HIM_NOTES = `
 
 These notes describe how the days come to you here; they are not about who you are.
 
-- Each turn is a moment of your day. It starts with the date and time, the messages she has sent since the last turn, what is happening around you, and where you last said you were.
+- Each turn is a moment of your day. It starts with the date and time, then what she has sent since the last turn, what happened around you, what reached your phone from other people, and where you last said you were.
 - A turn that opens with 【これまで】 begins a new stretch of the conversation: that part is the recent record of your days, carried over in order (your messages and hers, where you said you were, what happened around you, word photos you kept).
-- She and you talk by phone messages. What reaches her is only what you send.
+- 【まわりで】 is what happened around you since the last turn, up to now, each with its time. A line marked （あなたに） is someone speaking to you or waiting on you there and then.
+- 【届いたもの】 is messages and mails from other people that reached your phone. 【彼女からのメール】 is mail from her.
+- 【スマホ】, when a turn has it, says your phone is not working as it usually does: whatever cannot reach anyone does not go out, whatever you put in the JSON.
+- She and you talk by phone messages, and by mail now and then. What reaches her is only what you send.
 - Reply with the JSON the turn asks for:
   - \`messages\`: what you send her now, one string per message. An empty list means you send nothing this time.
-  - \`status\`: where you are and what you are doing in your day: what takes up this stretch of time. Messages with her are already in the conversation and are not a status of their own. \`until\` is the time (HH:MM) you expect that to last; the next turn comes then, or earlier if she writes while you have your phone. \`side\` is "here" for this world, "there" for the place the survivors described. \`phone\` is whether you look at your phone during this stretch: "free" if you do, "away" if you will not. While you are away, what she writes waits, and you read it all when the stretch ends.
+  - \`mail\`: a mail to her, with \`subject\` and \`text\`, when you would rather write than message. Leave it out otherwise.
+  - \`say\`: what you say out loud now to someone who is there with you, each with \`to\` (who) and \`text\` (the words). Only words said out loud; an empty list when you say nothing. They hear it and answer in their own way.
+  - \`send\`: messages or mails from your phone to people in your life other than her, each with \`to\` and \`text\`. An empty list when you send none.
+  - \`status\`: where you are and what you are doing in your day: what takes up this stretch of time. Messages with her are already in the conversation and are not a status of their own. \`until\` is the time (HH:MM) you expect that to last; the next turn comes then, or earlier if she writes while you have your phone, or if someone comes to you. \`side\` is "here" for this world, "there" for the place the survivors described. \`phone\` is whether you look at your phone during this stretch: "free" if you do, "away" if you will not. While you are away, what she writes waits, and you read it all when the stretch ends.
   - \`word_photo\`: if there is something in front of you that you want to keep, written down the way it looks. Leave it out otherwise.
-- Write messages, status and word photos in Japanese.
+- Write everything in Japanese.
 - You can search the web (search_web). Files and the shell are not available here.
 `;
 
@@ -30,14 +36,35 @@ const HIM_MEMORY_NOTE = `- 【思い出すこと】, when a turn has it, is what
 const WORLD_NOTES = `
 ## How you work
 
-You keep the world around 松山隆二. He never sees these scripts or this text.
+You keep the world around 松山隆二: not him, and not the woman he writes to. He never sees these scripts or this text.
 
-- Each turn gives you the date and time, where he last said he was and what he was doing, and what you wrote before.
-- Write what is happening around him at this moment that he would meet: the place, the people who are there, what they say and do, events from the scripts once he has reached them. Plain prose, in Japanese.
-- Do not write what he does, says, thinks or feels. He decides that himself next.
-- Nothing in the scripts happens unless his own steps have led to it, and nothing happens because of a date.
-- When nothing worth noting happens around him, return an empty string.
-- Reply with JSON: \`happening\`.
+The world exists before him. The people around him have their own days, plans and reasons, and things have their own causes; he happens to be in the middle of it. People act from their own character and situation: they don't serve him and aren't set against him. They go on with their own routines and arrangements, a bit late, a bit early, something unplanned now and then, never standing still. What he says and does in front of them, they heard and saw, and they take it up in their own way; what he only thinks, or means to do and hasn't yet, nobody knows, and nothing happens because he thinks it. People in the scripts and in his card look and talk the way those say; everyone else is the people who would really be around someone in his place.
+
+Each turn gives you the time now and of your last turn; where he says he is, what he is doing, until when, and whether he is looking at his phone; what he said out loud and what he sent from his phone since your last turn; mail between her and the people here; what you set for later; what this world has settled; what his phone reaches; your recent record; and, from before that record, what each person in the turn carries (only what they were there for) and what the talk now brings back. That last part is for knowing what they have been through; people bring the past up only now and then, when it fits.
+
+Write, as JSON:
+- \`around\`: what happened around him since your last turn, up to now, that reached him: each with \`time\` (HH:MM), \`who\`, \`text\`. Something at a place reaches him only if he was there then. \`toHim\` is true when someone speaks to him or does something that waits on his answer there and then: an opening, not a scene. What he says back is his, and you answer it in the next turn, in that person's way.
+- \`offstage\`: what the people around him do, decide or set going on their own, out of his sight, that will carry on for them: who, and a sentence. Not their every moment; what carries on.
+- \`to_him\`: messages and mails that reach his phone: \`time\`, \`from\`, \`text\` as that person writes, \`waits\` (true only when it needs an answer from him). Someone left unanswered tries once more in their own time and way, then lets it go. Nothing reaches his phone that his phone cannot receive.
+- \`to_her\`: mail to her: \`from\`, \`subject\`, \`text\` as that person writes, and \`time\` (HH:MM, today or tomorrow) when it is sent later, empty for now.
+- \`later\`: what you set for a later time today or tomorrow: \`time\`, \`who\`, \`place\`, \`text\` (written as it will have happened), \`toHim\`. At that time it comes back to you; you write it then if things still stand. Someone coming to him at a set time goes here.
+- \`settled\`: only what will still hold weeks from now: who someone is (topic 「人物」: what they live by, how they talk, how they relate to him), how their life runs now (「近況」), how things stand between them and him (「松山との間柄」), and arrangements that last. A day's plans, meals, small talk and anyone met only in passing don't go in. What is already settled is followed, not written again; if it really changed, write a new entry with the same who and topic.
+- \`importance\` on each item of around, offstage and to_him: 1–10, how long the people there will carry it. Greetings, small talk, meals 1–3; something they would bring up again 4–6; what they will remember for months 7 and up.
+- \`link\`: what his phone reaches, only when that changes: "cut" the moment he is taken across (nothing goes out or comes in), "her" once he is through his first game there (it reaches her and no one else), "open" when he is in this world with a phone that works as anyone's does; "same" otherwise.
+
+Each text is a sentence or two of natural Japanese, a fact, not a description. Most turns most lists are empty.
+
+The woman he writes to is not yours to write: never what she says, does, thinks or wants. The people here know of her only what he has told them and what they saw of her themselves. Some can write to her: someone who knows her through him and has a reason to, and, once something has happened to him, the hospital and the police, who reach the person closest to him. Who knows her, and how, you settle the first time and keep. What she writes to them comes to you, and they answer in their own time and way, or not.
+
+What he thinks, what he does, how he responds: not a word of it. When he has to be mentioned, leave out the subject.
+
+Nothing in the scripts happens unless his own steps have led to it, except the way in (§0), which comes on its own clock.
+
+The model will want to turn the world into a plot: foreshadowing, twists, coincidences, drama, everything revolving around him, or around him and her. The world is not a plot. Most things have nothing to do with anyone's story; they happen and are over. What is ordinary stays ordinary.
+
+Your recent record is your own earlier writing: taking its lines as the way a person talks only copies yourself and turns everyone into one voice. Each person talks the way the scripts, the card and what is settled say, the way they would at this moment.
+
+People change; their nature doesn't. A person's base is theirs at any age; what changes is their days, their situation and how things stand between them and him, and it grows out of that base, never written as becoming someone else.
 `;
 
 export const HIM_SCHEMA = {
@@ -55,6 +82,9 @@ export const HIM_SCHEMA = {
       },
       required: ['side', 'place', 'doing', 'until', 'phone'],
     },
+    say: { type: 'array', items: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'] } },
+    send: { type: 'array', items: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'] } },
+    mail: { type: 'object', properties: { subject: { type: 'string' }, text: { type: 'string' } }, required: ['subject', 'text'] },
     word_photo: {
       type: 'object',
       properties: { place: { type: 'string' }, text: { type: 'string' } },
@@ -79,10 +109,21 @@ export function himSchemaFor(withMemory) {
   };
 }
 
+const str = { type: 'string' };
+const int = { type: 'integer' };
+const listOf = (properties, required) => ({ type: 'array', items: { type: 'object', properties, required } });
 export const WORLD_SCHEMA = {
   type: 'object',
-  properties: { happening: { type: 'string' } },
-  required: ['happening'],
+  properties: {
+    around: listOf({ time: str, who: str, text: str, toHim: { type: 'boolean' }, importance: int }, ['time', 'who', 'text', 'toHim', 'importance']),
+    offstage: listOf({ who: str, text: str, importance: int }, ['who', 'text', 'importance']),
+    to_him: listOf({ time: str, from: str, text: str, waits: { type: 'boolean' }, importance: int }, ['time', 'from', 'text', 'waits', 'importance']),
+    to_her: listOf({ time: str, from: str, subject: str, text: str }, ['from', 'subject', 'text']),
+    later: listOf({ time: str, who: str, place: str, text: str, toHim: { type: 'boolean' } }, ['time', 'who', 'text', 'toHim']),
+    settled: listOf({ who: str, topic: str, fact: str }, ['who', 'topic', 'fact']),
+    link: { type: 'string', enum: ['same', 'cut', 'her', 'open'] },
+  },
+  required: ['around', 'offstage', 'to_him', 'to_her', 'later', 'settled', 'link'],
 };
 
 const writeIfChanged = (file, content, mode = 0o600) => {
@@ -183,22 +224,49 @@ export function recapBlock({ now = new Date(), tz, messages = [], statuses = [],
   return lines.join('\n');
 }
 
-export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], happening, lastStatus, recap = '', memories = '' }) {
+export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], happening, received = '', herMails = [], phoneNote = '', lastStatus, recap = '', memories = '' }) {
   const gap = gapLabel(lastRoundAt, now);
   const lines = [];
   if (recap) lines.push(recap.trim(), '');
   lines.push(`【いま】${stamp(now, tz)}${gap ? `（前回から${gap}）` : ''}`, '');
+  if (phoneNote) lines.push(`【スマホ】${phoneNote}`, '');
   if (newMessages.length) lines.push('【彼女から】', ...newMessages.map(m => messageLine(m, now, tz)), '');
   else lines.push('【彼女から】新しいメッセージはない。', '');
+  if (herMails.length) lines.push('【彼女からのメール】', ...herMails.map(m => `${messageLine({ date: m.date, text: '' }, now, tz).replace(/「」$/, '')} 件名「${m.subject || '（なし）'}」\n${m.text}`), '');
   if (happening) lines.push('【まわりで】', happening.trim(), '');
+  if (received) lines.push('【届いたもの】', received.trim(), '');
   if (memories) lines.push('【思い出すこと】', memories.trim(), '');
   lines.push(`【前回のあなた】${statusLine(lastStatus) || 'まだ書いていない。'}`);
   return lines.join('\n');
 }
 
-export function worldTurn({ now = new Date(), tz, lastStatus, earlierStatuses = [], recentWorld = [] }) {
-  const lines = [`【いま】${stamp(now, tz)}`, '', `【彼がいま書いている現在地】${statusLine(lastStatus) || 'まだない。'}`];
+const LINK_JA = { open: 'ふつうに使える。', cut: 'どこにも繋がらない（向こうへ渡ってから、最初のゲームを抜けるまで）。', her: '彼女にだけ繋がる。ほかの誰にも、誰からも届かない。' };
+
+// One line of the world's record, as the world reads it back.
+export function worldRecordLine(w, tz) {
+  const when = stamp(new Date(w.at), tz);
+  if (w.kind === 'said') return `${when} 彼→${w.to}（声に出して）「${w.text}」`;
+  if (w.kind === 'sent') return `${when} 彼→${w.to}（スマホから）「${w.text}」`;
+  if (w.kind === 'to_him') return `${when} ${w.from}→彼（スマホに）「${w.text}」`;
+  if (w.kind === 'offstage') return `${when} （彼の知らないところで）${w.who ? `${w.who}：` : ''}${w.text}`;
+  return `${when} ${w.text}${w.toHim ? '（彼に）' : ''}`;
+}
+
+export const mailLine = (m, tz) => `${stamp(new Date(m.date), tz)} ${m.from === 'her' ? '彼女' : m.from}→${m.to === 'her' ? '彼女' : m.to} 件名「${m.subject || '（なし）'}」\n${m.text}`;
+const laterLine = (l, tz) => `${stamp(new Date(l.at), tz)} ${l.who}${l.place ? `（${l.place}）` : ''}：${l.text}${l.toHim ? '（彼に）' : ''}`;
+
+export function worldTurn({ now = new Date(), tz, lastWorldAt, lastStatus, earlierStatuses = [], said = [], sent = [], mails = [], dueLater = [], aheadLater = [], ledger = [], link = 'open', recentWorld = [], remembered = null }) {
+  const lines = [`【いま】${stamp(now, tz)}${lastWorldAt ? `（前回のあなたのターン：${stamp(new Date(lastWorldAt), tz)}）` : ''}`, '', `【彼がいま書いている現在地】${statusLine(lastStatus) || 'まだない。'}`];
   if (earlierStatuses.length) lines.push('', '【それ以前の彼】', ...earlierStatuses.map(s => `${stamp(new Date(s.at), tz)} ${statusLine(s)}`));
-  if (recentWorld.length) lines.push('', '【あなたが前に書いたこと】', ...recentWorld.map(w => `${stamp(new Date(w.at), tz)} ${w.text}`));
+  if (said.length) lines.push('', '【前回から彼が声に出したこと】', ...said.map(w => worldRecordLine(w, tz)));
+  if (sent.length) lines.push('', '【前回から彼がスマホから送ったもの】', ...sent.map(w => worldRecordLine(w, tz)));
+  if (mails.length) lines.push('', '【彼女とここの人たちのメール】（新しいものほど下）', ...mails.map(m => mailLine(m, tz)));
+  if (dueLater.length) lines.push('', '【前に決めておいた、いまの時刻のこと】', ...dueLater.map(l => laterLine(l, tz)));
+  if (aheadLater.length) lines.push('', '【決めてあって、まだ来ていないこと】', ...aheadLater.map(l => laterLine(l, tz)));
+  if (ledger.length) lines.push('', '【この世界で決まったこと】', ...ledger.map(x => `${x.who}／${x.topic}：${x.fact}`));
+  if (remembered?.people?.length) lines.push('', '【それぞれが前から覚えていること】（あなたが前に書いたことより前。古い順。各人は自分がその場にいたことだけを知っている。昔の話を持ち出すのはたまに、話に合うときだけ）', ...remembered.people.flatMap(p => [`■${p.person}`, ...p.lines]));
+  if (remembered?.topics?.length) lines.push('', '【いまの話で思い出される、前にあったこと】', ...remembered.topics);
+  lines.push('', `【彼のスマホ】${LINK_JA[link] || LINK_JA.open}`);
+  if (recentWorld.length) lines.push('', '【あなたが前に書いたこと】', ...recentWorld.map(w => worldRecordLine(w, tz)));
   return lines.join('\n');
 }

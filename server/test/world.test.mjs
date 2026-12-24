@@ -1,0 +1,217 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createStore } from '../store.mjs';
+import { createEngine, cleanWorldOutput, cleanHimOutput, currentLedger } from '../rounds.mjs';
+import { prepareWorkspaces, worldTurn } from '../prompts.mjs';
+import { createFakeRuntime } from '../fake-runtime.mjs';
+import { createServer } from '../index.mjs';
+import { tempConfig, quiet } from './helpers.mjs';
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const EMPTY_WORLD = { around: [], offstage: [], to_him: [], to_her: [], later: [], settled: [], link: 'same' };
+const status = (extra = {}) => ({ side: 'here', place: '研究室', doing: '録音の整理', until: '23:00', phone: 'free', ...extra });
+
+// world: (prompt, n) => partial world answer; him: (prompt, n) => partial answer of his.
+function setup({ world = () => ({}), him = () => ({}), config: overrides } = {}) {
+  const config = tempConfig({ heartbeat: true, talkFollowMs: 30, worldMailDelayMs: 30, tickMs: 60_000, ...overrides });
+  const store = createStore(config.dataDir);
+  let w = 0, h = 0;
+  const runtime = createFakeRuntime({
+    script: async request => (request.workspace.endsWith('world')
+      ? { conversationId: 'w', structured: { ...EMPTY_WORLD, ...world(request.prompt, ++w) } }
+      : { conversationId: 'h', structured: { messages: [], status: status(), ...him(request.prompt, ++h) } }),
+  });
+  const engine = createEngine({ config, store, runtime, workspaces: prepareWorkspaces(config), log: quiet, delay: async () => {} });
+  const calls = side => runtime.calls.filter(c => c.workspace.endsWith(side === 'world' ? 'world' : 'him'));
+  return { config, store, runtime, engine, calls };
+}
+
+test('the world answer is checked: times, lists, his own name and a bad link are dropped', () => {
+  const out = cleanWorldOutput({
+    around: [{ time: '9:05', who: '同僚', text: '廊下で声をかけられる。', toHim: true }, { time: 'x', who: '', text: '' }],
+    offstage: [{ who: '教授', text: '学科長に話を通した。' }],
+    to_him: [{ time: '10:00', from: '学生の佐伯', text: '質問があります', waits: true }, { from: '松山', text: '自分宛て' }],
+    to_her: [{ from: '修志舘大学病院', subject: 'ご連絡', text: '本文' }, { from: 'リュウジ', subject: 'x', text: 'y' }],
+    later: [{ time: '14:30', who: '佐伯', place: '研究室', text: '訪ねてきた。', toHim: true }, { time: '', text: 'no time' }],
+    settled: [{ who: '佐伯', topic: '人物', fact: '院生。' }],
+    link: 'sideways',
+  });
+  assert.deepEqual(out.around, [{ time: '09:05', who: '同僚', text: '廊下で声をかけられる。', toHim: true }]);
+  assert.equal(out.toHim.length, 1);
+  assert.equal(out.toHer.length, 1);
+  assert.equal(out.later.length, 1);
+  assert.equal(out.link, null);
+  assert.deepEqual(cleanWorldOutput({ happening: '雨が降り出した。' }).around[0].text, '雨が降り出した。');
+});
+
+test('his answer can carry words out loud, messages to others and a mail to her', () => {
+  const out = cleanHimOutput({ messages: [], status: status(), say: [{ to: '佐伯', text: 'どうぞ。' }, { to: '', text: 'x' }], send: [{ to: '彼女', text: 'no' }, { to: '教授', text: 'お時間を' }], mail: { subject: '今夜', text: '遅くなる。' } });
+  assert.deepEqual(out.say, [{ to: '佐伯', text: 'どうぞ。' }]);
+  assert.deepEqual(out.send, [{ to: '教授', text: 'お時間を' }], 'her messages go in messages, not send');
+  assert.deepEqual(out.mail, { subject: '今夜', text: '遅くなる。' });
+});
+
+test('the ledger keeps the latest fact per person and topic', () => {
+  const ledger = currentLedger([{ who: 'A', topic: '人物', fact: '1' }, { who: 'A', topic: '近況', fact: '2' }, { who: 'A', topic: '人物', fact: '3' }]);
+  assert.deepEqual(ledger.map(x => x.fact), ['3', '2']);
+});
+
+test('the world turn lays out what he said, what he sent, mail, plans, the ledger and his phone', () => {
+  const at = '2026-12-24T15:00:00.000Z';
+  const prompt = worldTurn({
+    now: new Date('2026-12-24T16:00:00Z'), tz: 'Asia/Tokyo', lastWorldAt: at,
+    said: [{ at, kind: 'said', to: '佐伯', text: 'どうぞ。' }], sent: [{ at, kind: 'sent', to: '教授', text: 'お時間を' }],
+    mails: [{ date: at, from: '病院', to: 'her', subject: 'ご連絡', text: '本文' }],
+    dueLater: [{ at, who: '佐伯', place: '研究室', text: '訪ねてきた。', toHim: true }],
+    ledger: [{ who: '佐伯', topic: '人物', fact: '院生。' }], link: 'cut',
+  });
+  for (const part of ['【前回から彼が声に出したこと】', '彼→佐伯（声に出して）「どうぞ。」', '彼→教授（スマホから）「お時間を」', '病院→彼女 件名「ご連絡」', '【前に決めておいた、いまの時刻のこと】', '佐伯／人物：院生。', '【彼のスマホ】どこにも繋がらない'])
+    assert.ok(prompt.includes(part), part);
+});
+
+test('someone speaks to him, he answers out loud, and the world answers back soon after', async () => {
+  const { store, engine, calls } = setup({
+    world: (p, n) => (n === 1 ? { around: [{ time: '', who: '佐伯', text: '院生の佐伯が研究室の戸口に立っている。「先生、少しいいですか」', toHim: true }], settled: [{ who: '佐伯', topic: '人物', fact: '松山の研究室の院生。' }] } : n === 2 ? { around: [{ time: '', who: '佐伯', text: '佐伯は頷いて椅子に座った。', toHim: false }] } : {}),
+    him: (p, n) => (n === 1 ? { say: [{ to: '佐伯', text: 'どうぞ。' }] } : {}),
+  });
+  engine.runNow('heartbeat');
+  await engine.idle(); await wait(80); await engine.idle();
+  engine.stop();
+  assert.equal(calls('world').length, 2, 'his words went back to the world');
+  assert.match(calls('him')[0].prompt, /「先生、少しいいですか」（あなたに）/);
+  assert.match(calls('world')[1].prompt, /【前回から彼が声に出したこと】\n.*彼→佐伯（声に出して）「どうぞ。」/);
+  assert.match(calls('world')[1].prompt, /佐伯／人物：松山の研究室の院生。/);
+  assert.match(calls('him')[1].prompt, /椅子に座った/);
+  assert.equal(store.get('state').talkChain, 0, 'he stopped talking, so no more quick rounds');
+});
+
+test('a message he sends from his phone reaches the world a little later, and an answer comes back to him', async () => {
+  const { engine, calls } = setup({
+    world: (p, n) => (n === 1 ? { to_him: [{ time: '', from: '岡本', text: '掲示板に「MR. LORD」というアカウントがありました。', waits: false }] } : n === 2 ? { to_him: [{ time: '', from: '岡本', text: '掲示板の名前はあとで送ります。', waits: false }] } : {}),
+    him: (p, n) => (n === 1 ? { send: [{ to: '岡本', text: 'どの掲示板でしたか。' }] } : {}),
+  });
+  engine.runNow('heartbeat');
+  await engine.idle(); await wait(80); await engine.idle();
+  engine.stop();
+  assert.equal(calls('world').length, 2, 'a world round followed his message');
+  assert.match(calls('world')[1].prompt, /【前回から彼がスマホから送ったもの】\n.*彼→岡本（スマホから）「どの掲示板でしたか。」/);
+  assert.equal(calls('him').length, 2, 'the answer reached him');
+  assert.match(calls('him')[1].prompt, /掲示板の名前はあとで送ります。/);
+});
+
+test('quick rounds stop after a few in a row', async () => {
+  const { calls, engine } = setup({ config: { talkChainMax: 2 }, him: () => ({ say: [{ to: '佐伯', text: '続けて。' }] }) });
+  engine.runNow('heartbeat');
+  for (let i = 0; i < 6; i++) { await engine.idle(); await wait(50); }
+  engine.stop();
+  assert.equal(calls('him').length, 3, 'the first turn and two quick ones');
+});
+
+test('messages back and forth stop after a few in a row too', async () => {
+  const { calls, engine } = setup({
+    config: { talkChainMax: 2 },
+    world: () => ({ to_him: [{ time: '', from: '岡本', text: 'はい。', waits: false }] }),
+    him: () => ({ send: [{ to: '岡本', text: 'それで？' }] }),
+  });
+  engine.runNow('heartbeat');
+  for (let i = 0; i < 8; i++) { await engine.idle(); await wait(50); }
+  engine.stop();
+  assert.equal(calls('him').length, 3, 'the first turn and two answers');
+});
+
+test('across: his phone reaches nothing, then only her once he is through his first game', async () => {
+  let worldSays = { link: 'cut' };
+  const { store, engine, calls } = setup({
+    world: () => worldSays,
+    him: (p, n) => ({ messages: [`メッセージ${n}`], mail: { subject: 's', text: `メール${n}` }, send: [{ to: '教授', text: '連絡' }], status: status({ side: 'there', place: '地下道' }), word_photo: { place: '地下道', text: '暗い' } }),
+  });
+  engine.runNow('heartbeat'); await engine.idle();
+  assert.equal(engine.link, 'cut');
+  assert.match(calls('him')[0].prompt, /【スマホ】どこにも繋がらない/);
+  assert.equal(store.get('messages').length, 0, 'nothing he writes reaches her');
+  assert.equal(engine.mailsForHer().length, 0);
+  assert.equal(store.get('worldLog').filter(w => w.kind === 'sent').length, 0);
+  engine.addUserMessage('どこにいるの'); await wait(100); await engine.idle();
+  assert.equal(calls('him').length, 1, 'her message does not start a turn');
+  assert.ok(store.get('presence').at(-1).hidden && store.get('wordPhotos').at(-1).hidden, 'kept for him, hidden from her page');
+  worldSays = { link: 'her', to_him: [{ time: '', from: '教授', text: '届くはずのない連絡', waits: false }] };
+  engine.runNow('heartbeat'); await engine.idle();
+  engine.stop();
+  assert.equal(engine.link, 'her');
+  const last = calls('him').at(-1).prompt;
+  assert.match(last, /「どこにいるの」/, 'what she wrote meanwhile reaches him at once');
+  assert.match(last, /【スマホ】彼女にだけ繋がる/);
+  assert.doesNotMatch(last, /届くはずのない連絡/, 'nobody else gets through');
+  assert.equal(store.get('messages').filter(m => m.role === 'assistant').length, 1);
+});
+
+test('mail: the world writes to her now or later, she writes back, and the world answers', async () => {
+  const { store, engine, calls } = setup({
+    world: (p, n) => (n === 1 ? { to_her: [{ time: '', from: '修志舘大学 研究室 佐伯', subject: '松山先生のことで', text: '先生の様子が気になって。' }, { time: '09:00', from: '佐伯', subject: '追伸', text: '明日また。' }] } : {}),
+  });
+  const mails = [];
+  engine.events.on('mail', m => mails.push(m));
+  engine.runNow('heartbeat'); await engine.idle();
+  assert.equal(mails.length, 1, 'the later one waits for its time');
+  assert.equal(engine.mailsForHer().length, 1);
+  store.update('mails', list => list.map(m => (m.sentAt ? m : { ...m, date: new Date(Date.now() - 1000).toISOString() })));
+  engine.tick();
+  assert.equal(mails.length, 2, 'sent once its time came');
+  assert.throws(() => engine.addUserMail({ to: '知らない人', subject: 'x', text: 'y' }), /unknown recipient/);
+  engine.addUserMail({ to: '修志舘大学 研究室 佐伯', subject: 'Re: 松山先生のことで', text: '教えてくれてありがとう。' });
+  await wait(80); await engine.idle();
+  engine.stop();
+  assert.equal(calls('world').length, 2, 'her mail reached the world on its own');
+  assert.match(calls('world')[1].prompt, /彼女→修志舘大学 研究室 佐伯 件名「Re: 松山先生のことで」\n教えてくれてありがとう。/);
+  assert.equal(calls('him').length, 1, 'nothing reached him, so he had no extra turn');
+});
+
+test('her mail to him is a turn of his, and he can mail her back', async () => {
+  const { engine, calls } = setup({ config: { heartbeat: false }, him: () => ({ mail: { subject: 'Re: 週末', text: '空けておく。' } }) });
+  engine.addUserMail({ to: 'him', subject: '週末', text: '会える？' });
+  await wait(100); await engine.idle();
+  engine.stop();
+  assert.match(calls('him')[0].prompt, /【彼女からのメール】\n.*件名「週末」\n会える？/);
+  const back = engine.mailsForHer().find(m => m.from === 'him');
+  assert.equal(back.subject, 'Re: 週末');
+  assert.equal(back.to, 'her');
+});
+
+test('someone the world set to come at a time wakes him then', async () => {
+  const { store, engine, calls } = setup({
+    world: (p, n) => (n === 1 ? { later: [{ time: '23:59', who: '佐伯', place: '研究室', text: '佐伯が資料を届けに来た。', toHim: true }] } : n === 2 ? { around: [{ time: '', who: '佐伯', text: '佐伯が資料を置いていった。', toHim: false }] } : {}),
+  });
+  engine.runNow('heartbeat'); await engine.idle();
+  assert.equal(store.get('scheduled').length, 1);
+  store.update('scheduled', list => list.map(l => ({ ...l, at: new Date(Date.now() - 1000).toISOString() })));
+  engine.tick(); await wait(20); await engine.idle();
+  engine.stop();
+  assert.equal(calls('world').length, 2);
+  assert.match(calls('world')[1].prompt, /【前に決めておいた、いまの時刻のこと】\n.*佐伯（研究室）：佐伯が資料を届けに来た。（彼に）/);
+  assert.equal(store.get('scheduled')[0].status, 'done');
+  assert.match(calls('him')[1].prompt, /資料を置いていった/);
+});
+
+test('the page: mail can be read, sent and marked read; what he wrote while across stays hidden', async () => {
+  const config = tempConfig();
+  const app = createServer(config, { log: quiet });
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const { store } = app;
+  store.update('mails', () => [{ id: 'mail-00000001', from: '病院', to: 'her', subject: 'ご連絡', text: '本文', date: new Date().toISOString(), sentAt: new Date().toISOString(), readAt: null }]);
+  store.update('presence', () => [{ side: 'here', place: '自宅', doing: '読書', at: new Date().toISOString() }, { side: 'there', place: '地下道', doing: '走る', at: new Date().toISOString(), hidden: true }]);
+  const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    const state = await (await fetch(base + '/api/state')).json();
+    assert.equal(state.presence.length, 1);
+    assert.equal(state.mails.length, 1);
+    assert.equal((await post('/api/mail', { to: '病院', subject: 'Re: ご連絡', text: '伺います。', id: 'client-mail-01' })).status, 200);
+    assert.equal((await post('/api/mail', { to: '誰か', text: 'x' })).status, 400);
+    assert.equal((await (await post('/api/mail/read', { ids: ['mail-00000001'] })).json()).marked, 1);
+    const after = await (await fetch(base + '/api/state')).json();
+    assert.equal(after.mails.length, 2);
+    assert.ok(after.mails.find(m => m.id === 'mail-00000001').readAt);
+  } finally {
+    app.server.close();
+  }
+});

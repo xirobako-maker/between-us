@@ -25,11 +25,11 @@
 .his-memory p{white-space:pre-wrap}
 
 /* Settings: connected rows and the notification switch. */
-.connection-row .online{font-size:max(8px, round(nearest, calc((10px) * var(--type-scale, 1)), 4px));color:var(--blue);white-space:nowrap}
+.connection-row .online{font-size:max(var(--font-min, 8px), round(nearest, calc((10px) * var(--type-scale, 1)), 4px), round(nearest, calc((10px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));color:var(--blue);white-space:nowrap}
 .connection-row .online i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--blue);margin-right:5px}
 .push-row{align-items:center}
 .push-actions{display:flex;gap:8px;align-items:center}
-.push-button{font:inherit;font-size:max(8px, round(nearest, calc((11px) * var(--type-scale, 1)), 4px));border:.7px solid var(--ink);padding:5px 10px;background:none;color:var(--ink);cursor:pointer}
+.push-button{font:inherit;font-size:max(var(--font-min, 8px), round(nearest, calc((11px) * var(--type-scale, 1)), 4px), round(nearest, calc((11px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));border:.7px solid var(--ink);padding:5px 10px;background:none;color:var(--ink);cursor:pointer}
 .push-button:disabled{opacity:.45}
 #push-note:empty{display:none}
 
@@ -52,3 +52,28 @@ html.home-app{--home-top:calc(env(safe-area-inset-top) + 24px)}
 html.keyboard-pinned,html.keyboard-pinned body{overflow:hidden;overscroll-behavior:none}
 html.keyboard-pinned .app{min-height:0}
 html.keyboard-pinned main{padding-bottom:0}
+
+/* Phones: the design's type runs 7–13px, small for a phone. Every size goes through the shared formula
+   max(--font-min, the design's 4px-rounded size, round(size × type-scale × --font-boost + --font-add, --font-step)): small text gains most,
+   headings a little; finer rounding lets the 全局文字缩放 setting take effect. Never smaller than before; desktop keeps the design's values. */
+@media (max-width:699px){
+ :root{--font-min:10px;--font-add:1px;--font-boost:1.04;--font-step:.5px}
+ .message-avatar{width:34px;height:34px}
+ .portrait-orbit{width:50px;height:50px}
+ /* Home poster: the larger notes need a little room. */
+ .categories{margin-top:18px}
+ .quote{height:auto;min-height:6.6%}
+ .echo-note{--font-min:8px;--font-add:0px;--font-boost:1}  /* sits against the right edge: keeps the design's size */
+ /* Message text stays at the size chosen in 文字大小 (asked 12/24: one size smaller than the boosted 17.5). */
+ .message-bubble p,.preview-bubble{--font-add:0px;--font-boost:1}
+}
+
+/* Mailbox in the Letters room. */
+.mail-row.unread strong::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--blue);margin-right:8px;vertical-align:middle}
+.mail-row.unread strong{font-weight:600}
+.mail-to-row{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:13px;color:var(--muted,#777)}
+.mail-to-row select{flex:1;font:inherit;color:var(--ink);background:transparent;border:0;border-bottom:.7px solid currentColor;padding:4px 0}
+.mail-form .letter-stamp{gap:12px}
+.mail-cancel{background:none;border:0;color:var(--muted,#777);font:inherit;cursor:pointer}
+.mail-read-dialog .letter-read-body{white-space:pre-wrap}
+body.has-unread-mail .specimen.within .module-enter::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--blue);margin-left:6px;vertical-align:middle}

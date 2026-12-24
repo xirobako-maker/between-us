@@ -79,7 +79,7 @@ test('heartbeat: the world goes first, its happening reaches him once', async ()
   assert.ok(runtime.calls[0].workspace.endsWith('world'));
   assert.equal(runtime.calls[0].agent, 'world');
   assert.doesNotMatch(runtime.calls[0].prompt, /secret game script/, 'scripts live in the world folder, not in the turn');
-  assert.match(runtime.calls[1].prompt, /【まわりで】\n駅前に人だかりができている。/);
+  assert.match(runtime.calls[1].prompt, /【まわりで】\n\d{2}:\d{2} 駅前に人だかりができている。/);
   assert.ok(store.get('worldLog')[0].deliveredAt);
   assert.equal(store.get('messages').length, 0, 'he may stay silent');
   assert.ok(store.get('state').nextWakeAt);

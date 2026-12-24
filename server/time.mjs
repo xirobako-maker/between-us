@@ -68,3 +68,9 @@ export function nextTime(hhmm, now = new Date(), tz) {
   }
   return at;
 }
+
+// "HH:MM" on that clock, the last time it came round at or before `now` (within the past day).
+export function lastTime(hhmm, now = new Date(), tz) {
+  const at = nextTime(hhmm, new Date(now.getTime() - 86_400_000), tz);
+  return at && at <= now ? at : null;
+}
