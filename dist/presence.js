@@ -2,6 +2,7 @@
    He writes the status himself; the page only shows it. Stored locally:
    'between-presence'      the latest {side:'here'|'there', place, doing, at}
    'between-presence-log'  every status he has written, oldest first
+   'between-world-log'     what reached him from the people around him, what he said and sent (from the server)
    'here' is this side (the real world), 'there' the other side.
    A connected service calls betweenPresence.set({...}); nothing on this page makes one up. */
 (()=>{
@@ -20,6 +21,27 @@ const readJSON=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)|
 const get=()=>clean(readJSON(KEY,null));
 const history=()=>{const list=readJSON(LOG,[]);return Array.isArray(list)?list.map(clean).filter(Boolean):[];};
 const same=(a,b)=>a&&b&&a.side===b.side&&a.place===b.place&&a.doing===b.doing;
+// The world around him, as the server shows it to her: what reached him there or by phone, what he said and sent.
+const WORLD='between-world-log',WORLD_MAX=500,WORLD_KINDS=['around','said','sent','to_him'];
+const cleanWorld=raw=>{
+ if(!raw||typeof raw!=='object'||!WORLD_KINDS.includes(raw.kind))return null;
+ const at=Number.isFinite(Date.parse(raw.at))?new Date(raw.at).toISOString():null;
+ const text=typeof raw.text==='string'?raw.text.trim().slice(0,800):'';
+ const id=typeof raw.id==='string'&&raw.id?raw.id.slice(0,160):null;
+ if(!at||!text||!id)return null;
+ const name=v=>typeof v==='string'?v.trim().slice(0,40):'';
+ return {id,at,kind:raw.kind,who:name(raw.who),to:name(raw.to),from:name(raw.from),text,toHim:raw.toHim===true};
+};
+const world=()=>{const list=readJSON(WORLD,[]);return Array.isArray(list)?list.map(cleanWorld).filter(Boolean):[];};
+// replace: the server's full list (lines it no longer has go too); otherwise new lines are added.
+const setWorld=(list,{replace=false}={})=>{
+ if(!Array.isArray(list))return;
+ const byId=new Map(replace?[]:world().map(w=>[w.id,w]));
+ list.map(cleanWorld).filter(Boolean).forEach(w=>byId.set(w.id,w));
+ const merged=[...byId.values()].sort((a,b)=>a.at.localeCompare(b.at)).slice(-WORLD_MAX);
+ try{localStorage.setItem(WORLD,JSON.stringify(merged));}catch{}
+ changed();
+};
 const changed=()=>{render();window.dispatchEvent(new CustomEvent('between:presence'));};
 const set=raw=>{
  const value=clean({at:new Date().toISOString(),...raw});if(!value)return false;
@@ -30,7 +52,7 @@ const set=raw=>{
  try{localStorage.setItem(KEY,JSON.stringify(value));localStorage.setItem(LOG,JSON.stringify(log.slice(-LOG_MAX)));}catch{return false;}
  changed();return true;
 };
-const clear=()=>{try{localStorage.removeItem(KEY);localStorage.removeItem(LOG);}catch{}changed();};
+const clear=()=>{try{localStorage.removeItem(KEY);localStorage.removeItem(LOG);localStorage.removeItem(WORLD);}catch{}changed();};
 // Backup: merge statuses from a file into the log, keep the order by time.
 const validate=list=>{if(list===undefined)return [];if(!Array.isArray(list)||list.length>5000)throw new Error('在场记录备份无效');return list.map(x=>{const v=clean(x);if(!v)throw new Error('在场记录备份无效');return v;});};
 const restore=list=>{
@@ -86,15 +108,28 @@ function nowCard(p){
  box.append(node('small','presence-since',since(p.at)));
  return box;
 }
+const WORLD_LABELS={around:'身边',said:'当面',sent:'手机 · 发出',to_him:'手机 · 收到'};
+function worldItem(w,d){
+ const item=node('li','presence-world-item is-'+w.kind.replace('_','-'));
+ const meta=node('p','presence-trail-meta');
+ meta.append(node('time','',clock(d)),node('b','',WORLD_LABELS[w.kind]+(w.kind==='around'&&w.toHim?' · 对他':'')));
+ const who=w.kind==='around'?w.who:w.kind==='to_him'?`${w.from||'?'} → 他`:`他 → ${w.to||'?'}`;
+ if(who)meta.append(node('span','presence-world-who',who));
+ item.append(meta,node('p','presence-world-text',w.kind==='around'?w.text:'「'+w.text+'」'));
+ return item;
+}
 function trail(p){
- const earlier=history().filter(x=>!(p&&x.at===p.at&&same(x,p))).reverse();
- const wrap=node('section','presence-trail');wrap.setAttribute('aria-label','他之前写下的');
- const head=node('header','presence-trail-head');head.append(node('span','','EARLIER / 之前'),node('span','',earlier.length?earlier.length+' 条':''));wrap.append(head);
- if(!earlier.length){wrap.append(node('p','presence-empty','还没有更早的。'));return wrap;}
+ const earlier=history().filter(x=>!(p&&x.at===p.at&&same(x,p)));
+ const lines=[...earlier.map(x=>({at:x.at,status:x})),...world().map(w=>({at:w.at,world:w}))].sort((a,b)=>b.at.localeCompare(a.at));
+ const wrap=node('section','presence-trail');wrap.setAttribute('aria-label','他之前写下的，和他身边的事');
+ const head=node('header','presence-trail-head');head.append(node('span','','EARLIER / 之前'),node('span','',lines.length?lines.length+' 条':''));wrap.append(head);
+ if(!lines.length){wrap.append(node('p','presence-empty','还没有更早的。'));return wrap;}
  const list=node('ol','presence-trail-list');let day='';
- earlier.forEach(x=>{
-  const d=new Date(x.at),label=dayLabel(d);
+ lines.forEach(line=>{
+  const d=new Date(line.at),label=dayLabel(d);
   if(label!==day){day=label;list.append(node('li','presence-trail-day',label));}
+  if(line.world){list.append(worldItem(line.world,d));return;}
+  const x=line.status;
   const item=node('li','presence-trail-item'+(x.side==='there'?' is-there':''));
   const meta=node('p','presence-trail-meta');meta.append(node('time','',clock(d)),node('b','',SIDES[x.side].cn));
   item.append(meta);
@@ -105,7 +140,7 @@ function trail(p){
  wrap.append(list);return wrap;
 }
 function mount(root){
- const draw=()=>{if(!root.isConnected)return;const p=get();root.replaceChildren(node('p','feature-subtitle','他最后写下的在哪儿、在做什么。'),nowCard(p),trail(p));};
+ const draw=()=>{if(!root.isConnected)return;const p=get();root.replaceChildren(node('p','feature-subtitle','他最后写下的在哪儿、在做什么，和他身边的人。'),nowCard(p),trail(p));};
  draw();
  const onChange=()=>draw();
  const tick=setInterval(()=>{if(!document.hidden)draw();},30000);
@@ -113,11 +148,11 @@ function mount(root){
  return ()=>{clearInterval(tick);window.removeEventListener('between:presence',onChange);};
 }
 
-window.betweenPresence={get,set,clear,history,validate,restore,mount};
+window.betweenPresence={get,set,clear,history,validate,restore,mount,world,setWorld};
 
 function render(){const p=get();renderHome(p);renderChat(p);}
 render();
-window.addEventListener('storage',e=>{if(e.key===KEY||e.key===LOG||e.key===null)changed();});
+window.addEventListener('storage',e=>{if(e.key===KEY||e.key===LOG||e.key===WORLD||e.key===null)changed();});
 setInterval(()=>{if(!document.hidden)render();},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();});
 })();

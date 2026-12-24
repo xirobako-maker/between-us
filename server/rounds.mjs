@@ -98,16 +98,22 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
   function appendWorld(entries) {
     if (!entries.length) return;
     let overflow = [];
+    const added = entries.map(e => ({ id: newId(), ...e }));
     store.update('worldLog', list => {
-      const all = [...list, ...entries.map(e => ({ id: newId(), ...e }))];
+      const all = [...list, ...added];
       overflow = all.slice(0, Math.max(0, all.length - WORLD_LOG_KEPT));
       return all.slice(-WORLD_LOG_KEPT);
     });
     if (overflow.length) store.update('worldArchive', list => [...list, ...overflow]);
     worldMemory?.embedSoon(memoryLines());
+    const shown = added.filter(seenByHim).map(forHer);
+    if (shown.length) events.emit('world', shown);
   }
 
   const state = () => store.get('state');
+  // What she sees of the world: what reached him, what he said and sent, never what happened out of his sight.
+  const seenByHim = w => w.kind !== 'offstage';
+  const forHer = w => ({ id: w.id || `${w.at}|${w.kind}|${w.who || w.to || w.from || ''}`, at: w.at, kind: w.kind, ...(w.who ? { who: w.who } : {}), ...(w.to ? { to: w.to } : {}), ...(w.from ? { from: w.from } : {}), text: w.text, ...(w.toHim ? { toHim: true } : {}) });
   const setState = patch => store.update('state', s => ({ ...s, ...patch }));
   // Her clock: the zone her phone last reported, else the configured one.
   const zone = () => state().timeZone || config.timeZone;
@@ -500,6 +506,10 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     // What she can see of the mail: what was sent to her, and what she sent.
     mailsForHer() {
       return store.get('mails').filter(m => (m.to === 'her' && m.sentAt) || m.from === 'her');
+    },
+    // What she can see of the world, the last 500 lines: offstage stays out.
+    worldForHer() {
+      return store.get('worldLog').filter(seenByHim).slice(-500).map(forHer);
     },
     // The page reports that she is typing: a reply that is due waits a little longer.
     noteTyping() {

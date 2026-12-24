@@ -78,6 +78,7 @@ function open(){
  source.addEventListener('message',e=>addLive(JSON.parse(e.data)));
  source.addEventListener('presence',e=>{try{window.betweenPresence?.restore([JSON.parse(e.data)]);}catch{}});
  source.addEventListener('word-photo',e=>{try{window.betweenWordPhotos?.restore([JSON.parse(e.data)]);}catch{}});
+ source.addEventListener('world',e=>{try{window.betweenPresence?.setWorld(JSON.parse(e.data));}catch{}});
  source.addEventListener('mail',e=>{try{const m=JSON.parse(e.data);setMails([...mails.filter(x=>x.id!==m.id),m]);}catch{}});
  source.addEventListener('round',e=>{
   const r=JSON.parse(e.data);
@@ -91,6 +92,7 @@ async function refresh(){
  syncMessages(state.messages||[]);
  try{window.betweenPresence?.restore(state.presence||[]);}catch{}
  try{window.betweenWordPhotos?.restore(state.wordPhotos||[]);}catch{}
+ try{if(Array.isArray(state.world))window.betweenPresence?.setWorld(state.world,{replace:true});}catch{}
  setMails(state.mails||[]);
  showTyping(Boolean(state.running));
  if(state.lastError&&!state.running)setDraftStatus('上一轮没接通 · 稍后会自动再试');

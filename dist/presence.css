@@ -33,3 +33,15 @@
 .presence-trail-item.is-there .presence-trail-meta b{color:var(--blue)}
 .presence-trail-item h3{font-weight:400;font-size:max(var(--font-min, 8px), round(nearest, calc((15px) * var(--type-scale, 1)), 4px), round(nearest, calc((15px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));line-height:1.4;margin:5px 0 0;overflow-wrap:anywhere}
 .presence-trail-doing{margin-top:3px;font-size:max(var(--font-min, 8px), round(nearest, calc((13px) * var(--type-scale, 1)), 4px), round(nearest, calc((13px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));line-height:1.7;color:#4c4e4a;overflow-wrap:anywhere}
+
+/* The world around him in the trail: lighter than his own statuses; his own words in ink. */
+.presence-world-item{position:relative;padding:8px 0 10px 10px;border-bottom:.5px solid var(--guide)}
+.presence-world-item:last-child{border-bottom:0}
+.presence-world-item:before{content:'';position:absolute;left:0;top:11px;bottom:12px;border-left:.6px solid var(--frame)}
+.presence-world-item .presence-trail-meta{flex-wrap:wrap;row-gap:2px}
+.presence-world-item .presence-trail-meta b{color:var(--frame)}
+.presence-world-who{color:#4c4e4a;overflow-wrap:anywhere}
+.presence-world-text{margin-top:3px;font-size:max(var(--font-min, 8px), round(nearest, calc((13px) * var(--type-scale, 1)), 4px), round(nearest, calc((13px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));line-height:1.7;color:#5d605a;white-space:pre-wrap;overflow-wrap:anywhere}
+.presence-world-item.is-said .presence-world-text,.presence-world-item.is-sent .presence-world-text{color:var(--ink)}
+.presence-world-item.is-said:before,.presence-world-item.is-sent:before{border-left-color:var(--ink)}
+.presence-world-item.is-to-him .presence-trail-meta b,.presence-world-item.is-sent .presence-trail-meta b{color:var(--blue)}

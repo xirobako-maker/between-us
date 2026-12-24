@@ -215,3 +215,42 @@ test('the page: mail can be read, sent and marked read; what he wrote while acro
     app.server.close();
   }
 });
+
+test('the page sees what reached him, what he said and sent, never what happened out of his sight', async () => {
+  const { engine } = setup({
+    world: (p, n) => (n === 1 ? {
+      around: [{ time: '', who: '佐伯', text: '院生の佐伯が「先生、少しいいですか」と声をかけた。', toHim: true }],
+      offstage: [{ who: '佐伯', text: '佐伯は帰りに先生の噂を友人に話すことにした。' }],
+      to_him: [{ time: '', from: '岡本', text: '掲示板の件です。', waits: false }],
+    } : {}),
+    him: (p, n) => (n === 1 ? { say: [{ to: '佐伯', text: 'どうぞ。' }], send: [{ to: '岡本', text: 'ありがとうございます。' }] } : {}),
+  });
+  const pushed = [];
+  engine.events.on('world', list => pushed.push(...list));
+  engine.runNow('heartbeat');
+  await engine.idle(); await wait(80); await engine.idle();
+  engine.stop();
+  const kinds = pushed.map(w => w.kind);
+  assert.ok(kinds.includes('around') && kinds.includes('to_him') && kinds.includes('said') && kinds.includes('sent'), kinds.join());
+  assert.ok(!kinds.includes('offstage'), 'out of his sight stays out');
+  assert.ok(pushed.every(w => w.id && w.at && w.text && !('importance' in w) && !('deliveredAt' in w)));
+  assert.equal(pushed.find(w => w.kind === 'around').toHim, true);
+  assert.deepEqual(engine.worldForHer().map(w => w.id), pushed.map(w => w.id));
+
+  const config = tempConfig();
+  const app = createServer(config, { log: quiet });
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const at = new Date().toISOString();
+  app.store.update('worldLog', () => [
+    { id: 'w1', at, kind: 'around', who: '佐伯', text: '声をかけた。', toHim: true, importance: 3, deliveredAt: null },
+    { id: 'w2', at, kind: 'offstage', who: '佐伯', text: '噂を話す。' },
+    { at, kind: 'said', to: '佐伯', text: 'どうぞ。', deliveredAt: at },
+  ]);
+  try {
+    const state = await (await fetch(`http://127.0.0.1:${app.server.address().port}/api/state`)).json();
+    assert.deepEqual(state.world.map(w => w.kind), ['around', 'said']);
+    assert.equal(state.world[1].id, `${at}|said|佐伯`, 'an old line without an id still gets a steady one');
+  } finally {
+    app.server.close();
+  }
+});
