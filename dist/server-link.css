@@ -1,0 +1,46 @@
+/* Server link: login, typing indicator, read-only memory tab. */
+.server-login{width:340px}
+.server-login::backdrop{background:rgba(11,11,13,.72)}
+.server-login-kicker{font-size:10px;letter-spacing:.24em;color:var(--blue);margin:0 0 10px}
+.server-login h2{margin:0 0 8px}
+.server-login-copy{font-size:13px;line-height:1.8;margin:0 0 14px;opacity:.75}
+.server-login-error{min-height:1.6em;font-size:12px;color:#b2412e;margin:8px 0 0}
+
+/* Edits and deletes would only change this device's copy; the conversation lives on the server. */
+.server-linked #menu-edit,.server-linked #menu-delete,.server-linked #clear-messages{display:none}
+
+.typing-slot[hidden]{display:none}
+.typing-slot{margin-top:var(--message-gap,19px)}
+.typing-indicator .message-bubble{display:flex;gap:5px;align-items:center;min-height:22px}
+.typing-dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.35;animation:typing-dot 1.2s infinite ease-in-out}
+.typing-dot:nth-child(2){animation-delay:.15s}
+.typing-dot:nth-child(3){animation-delay:.3s}
+@keyframes typing-dot{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:.8;transform:translateY(-2px)}}
+@media (prefers-reduced-motion:reduce){.typing-dot{animation:none;opacity:.5}}
+
+.memory-source{display:flex;gap:22px;border-bottom:.7px solid var(--frame);margin:2px 0 18px}
+.memory-source button{padding:10px 0 9px;font-size:13px;letter-spacing:.04em;opacity:.55;border-bottom:1.5px solid transparent;margin-bottom:-.7px}
+.memory-source button[aria-selected="true"]{opacity:1;border-bottom-color:var(--ink)}
+.his-memories[hidden]{display:none}
+.his-memory p{white-space:pre-wrap}
+
+/* Settings: connected rows and the notification switch. */
+.connection-row .online{font-size:max(8px, round(nearest, calc((10px) * var(--type-scale, 1)), 4px));color:var(--blue);white-space:nowrap}
+.connection-row .online i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--blue);margin-right:5px}
+.push-row{align-items:center}
+.push-actions{display:flex;gap:8px;align-items:center}
+.push-button{font:inherit;font-size:max(8px, round(nearest, calc((11px) * var(--type-scale, 1)), 4px));border:.7px solid var(--ink);padding:5px 10px;background:none;color:var(--ink);cursor:pointer}
+.push-button:disabled{opacity:.45}
+#push-note:empty{display:none}
+
+/* Home Screen app on a phone: the page runs under the status bar (black-translucent), so it keeps the status
+   bar's height clear, plus 24px for the frosted band iOS 27 draws below it (WebKit bug 301994). */
+html.home-app{--home-top:calc(env(safe-area-inset-top) + 24px)}
+@media (max-width:460px){
+ html.home-app .app{padding-top:var(--home-top)}
+ html.home-app .canvas{min-height:calc(100svh - var(--home-top) - var(--nav-height) - env(safe-area-inset-bottom))}
+ html.home-app .chat-page{height:var(--chat-visible-height,calc(100svh - var(--home-top) - var(--nav-height) - env(safe-area-inset-bottom)))}
+}
+
+/* Connected: the "later connection" explainer no longer applies. */
+.server-linked section[aria-labelledby="home-heading"] .settings-details{display:none}

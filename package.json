@@ -1,1 +1,16 @@
-{"name":"between-us-paper","private":true,"version":"1.0.0","type":"module","scripts":{"dev":"node server.mjs","check":"node --check dist/app.js"}}
+{
+  "name": "between-us-paper",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "check": "node --check dist/app.js",
+    "start": "node --env-file-if-exists=server/.env server/index.mjs",
+    "fake": "RUNTIME=fake node --env-file-if-exists=server/.env server/index.mjs",
+    "test": "node --test server/test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

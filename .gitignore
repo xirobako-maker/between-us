@@ -1,0 +1,6 @@
+# Runtime data: conversations, his status, keys, generated workspaces. Never commit.
+data/
+server/.env
+.env
+node_modules/
+.DS_Store

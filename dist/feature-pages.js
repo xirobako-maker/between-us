@@ -3,7 +3,7 @@
    No cloud endpoints or model credentials are involved. */
 (() => {
  const ids=['signal','touch','echo','within'];
- const room={signal:{en:'HERE /<br>THERE —',cn:'在场',label:'Presence / 在场',tag:'PRESENCE'},touch:{en:'MEMORY<br>VAULT —',cn:'记忆库',label:'Memory / 记忆库',tag:'MEMORY VAULT'},echo:{en:'PHOTO —<br>IN WORDS',cn:'文字相册',label:'Album / 文字相册',tag:'PHOTOS IN WORDS'},within:{en:'UNSENT<br>LETTERS —',cn:'未寄信',label:'Letters / 未寄信',tag:'UNSENT LETTERS'}};
+ const room={signal:{en:'HERE /<br>THERE —',cn:'在场',label:'Presence / 在场',tag:'PRESENCE'},touch:{en:'MEMORY<br>VAULT —',cn:'记忆库',label:'Memory / 记忆库',tag:'MEMORY VAULT'},echo:{en:'PHOTO —<br>IN WORDS',cn:'相册',label:'Album / 相册',tag:'PHOTOS IN WORDS'},within:{en:'UNSENT<br>LETTERS —',cn:'未寄信',label:'Letters / 未寄信',tag:'UNSENT LETTERS'}};
  ids.forEach(id=>{definitions[id].cn=room[id].cn;MODULES[id].title=room[id].label;const b=document.querySelector(`.specimen.${id} .module-enter`);if(b){const svg=b.querySelector('svg');b.replaceChildren(document.createTextNode(room[id].label+' '));if(svg)b.append(svg);b.setAttribute('aria-label','进入'+room[id].cn);}});
  const read=(key,fallback)=>{try{const v=JSON.parse(localStorage.getItem(key)||'null');return v??fallback;}catch{return fallback;}};
  let memories=read('between-memories',[]),letters=read('between-letters',[]);
@@ -42,7 +42,7 @@
    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 390 844');svg.setAttribute('preserveAspectRatio','none');svg.classList.add('weave-lines');for(let i=0;i<18;i++){const p=document.createElementNS(svg.namespaceURI,'path');const y=80+i*39;p.setAttribute('d',`M-20 ${y}C110 ${y-65} 270 ${y+65} 410 ${y}`);svg.append(p);}layer.append(svg);
    tl.fromTo(svg.children,{drawSVG:0},{drawSVG:'100%',stagger:.016,duration:.45},0).to(paper,{opacity:1,duration:.2},.27).call(commit,[],.55).to(paper,{opacity:0,duration:.38},.57).to(svg.children,{drawSVG:'100% 100%',stagger:.01,duration:.4},.58);
   }else if(id==='echo'){
-   // 03 进文字相册：蓝色潮水从底下涨满整屏，换页，再退下去
+   // 03 进相册：蓝色潮水从底下涨满整屏，换页，再退下去
    const wave='<svg class="tide-wave" viewBox="0 0 780 60" preserveAspectRatio="none"><path d="M0 30Q97.5 4 195 30T390 30T585 30T780 30V60H0Z"/></svg>';
    const tides=['tide tide-back','tide tide-front'].map(c=>{const t=htmlNode('div',c);t.innerHTML=wave+'<div class="tide-body"></div>';layer.append(t);return t;});
    const crests=tides.map(t=>t.querySelector('.tide-wave'));
@@ -85,6 +85,7 @@
   const draw=()=>{const query=root.querySelector('#memory-search').value.toLocaleLowerCase();const rows=memories.filter(x=>(x.title+' '+x.body).toLocaleLowerCase().includes(query)).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.date.localeCompare(a.date));list.replaceChildren();if(!rows.length){const empty=htmlNode('p','feature-empty',query?'这一句，还没找到。':'有些片刻很轻，却值得留很久。');empty.append(htmlNode('small','',query?'换一个词再试试。':'从「留下一刻」开始。'));list.append(empty);return;}rows.forEach(m=>{const card=htmlNode('article','memory-card'+(m.pinned?' pinned':''));const time=htmlNode('time','',m.date+(m.pinned?' / 置顶':''));const footer=document.createElement('footer');footer.append(button(m.pinned?'取消置顶':'置顶',()=>{const next=memories.map(x=>x.id===m.id?{...x,pinned:!x.pinned}:x);if(persist('between-memories',next)){memories=next;draw();}}),button('移除',()=>{const next=memories.filter(x=>x.id!==m.id);if(persist('between-memories',next)){removed=m;memories=next;root.querySelector('.memory-undo').hidden=false;draw();}}));card.append(time,htmlNode('h2','',m.title),htmlNode('p','',m.body),footer);list.append(card);});};
   form.onsubmit=e=>{e.preventDefault();const title=root.querySelector('#memory-title').value.trim(),body=root.querySelector('#memory-body').value.trim(),date=root.querySelector('#memory-date').value;if(!title||!body||!date)return;const next=[...memories,{id:uid(),title,body,date,pinned:false}];if(persist('between-memories',next)){memories=next;form.reset();root.querySelector('#memory-date').value=today();form.hidden=true;status.textContent='这一刻，记住了。';draw();}};
   root.querySelector('.memory-undo').onclick=()=>{if(removed){const next=[...memories,removed];if(persist('between-memories',next)){memories=next;removed=null;root.querySelector('.memory-undo').hidden=true;draw();}}};root.querySelector('#memory-search').addEventListener('input',draw);draw();
+  window.betweenServer?.decorateMemoryRoom(root);
  }
  // UNSENT LETTERS — autosaved draft and local sealed envelopes.
  const letterDialog=document.createElement('dialog');letterDialog.className='letter-read-dialog';document.body.append(letterDialog);

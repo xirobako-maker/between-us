@@ -1,0 +1,228 @@
+/* Server link. When the page is served by server/index.mjs, the conversation, his status and his text
+   photos come from the server and stay live. Served by the plain static server (or opened as a file)
+   /api/status is missing and nothing on the page changes.
+   Uses the shared globals of chat-settings.js: entries, prefs, demoMode, writeEntries, renderEntries, scrollLatest. */
+(()=>{
+const OUTBOX='between-outbox',BEFORE='between-entries-before-server';
+const $=s=>document.querySelector(s);
+const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
+const readJSON=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||'null')??fallback;}catch{return fallback;}};
+let linked=false,source=null,status=null,flushing=false;
+/* His clock follows hers: the server is told her phone's time zone with every request. */
+const zone=()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch{return '';}};
+
+const api=async(path,options={})=>{
+ const response=await fetch(path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json','X-Time-Zone':zone(),...(options.headers||{})}});
+ if(response.status===401){showLogin();throw new Error('login required');}
+ if(!response.ok)throw new Error('server '+response.status);
+ return response.json();
+};
+const setDraftStatus=text=>{const el=$('#draft-status');if(el)el.textContent=text;};
+
+/* --- messages --- */
+const toEntry=m=>({id:String(m.id),role:m.role==='assistant'?'assistant':'user',text:String(m.text).slice(0,4000),date:new Date(m.date).toISOString(),edited:false});
+function syncMessages(list){
+ const server=list.map(toEntry),ids=new Set(server.map(e=>e.id));
+ const outbox=readJSON(OUTBOX,[]),waiting=outbox.filter(e=>!ids.has(e.id)).map(toEntry);
+ // Whatever was written on this device before it was linked is kept aside once, not thrown away.
+ const localOnly=entries.filter(e=>!ids.has(e.id)&&!outbox.some(o=>o.id===e.id));
+ if(localOnly.length&&!localStorage.getItem(BEFORE)){try{localStorage.setItem(BEFORE,JSON.stringify(localOnly));}catch{}}
+ const next=[...server,...waiting].sort((a,b)=>a.date.localeCompare(b.date));
+ if(writeEntries(next)){if(next.length)demoMode=false;renderEntries();scrollLatest();}
+}
+function addLive(m){
+ if(entries.some(e=>e.id===m.id))return;
+ const next=[...entries,toEntry(m)].sort((a,b)=>a.date.localeCompare(b.date));
+ if(!writeEntries(next))return;
+ demoMode=false;renderEntries();
+ const onChat=document.body.dataset.page==='talk'&&!document.hidden;
+ if(onChat)scrollLatest();
+ else if(m.role==='assistant')toast(`${prefs.partnerName||'他'}：${m.text.slice(0,40)}`);
+}
+async function flush(){
+ if(!linked||flushing)return;flushing=true;
+ const pending=readJSON(OUTBOX,[]);
+ try{
+  for(const item of pending){
+   await api('/api/messages',{method:'POST',body:JSON.stringify({id:item.id,text:item.text})});
+   localStorage.setItem(OUTBOX,JSON.stringify(readJSON(OUTBOX,[]).filter(x=>x.id!==item.id)));
+  }
+  if(pending.length)setDraftStatus('已送出');
+ }catch(error){if(error.message!=='login required')setDraftStatus('还没送出去 · 连上后会自动补发');}
+ finally{flushing=false;}
+}
+// Called by chat-settings.js right after a new message of hers is saved on this device.
+function send(entry){
+ if(!linked)return false;
+ const outbox=readJSON(OUTBOX,[]);
+ if(!outbox.some(x=>x.id===entry.id))outbox.push({id:entry.id,text:entry.text,date:entry.date});
+ try{localStorage.setItem(OUTBOX,JSON.stringify(outbox));}catch{}
+ setDraftStatus('送出中…');flush();return true;
+}
+
+/* --- typing --- */
+const typing=node('div','messages typing-slot');typing.hidden=true;typing.setAttribute('aria-hidden','true');
+{const a=node('article','message incoming typing-indicator'),face=node('img','message-avatar'),c=node('div','message-content'),b=node('div','message-bubble');
+ face.dataset.avatar='partner';face.alt='';b.append(node('span','typing-dot'),node('span','typing-dot'),node('span','typing-dot'));c.append(b);a.append(face,c);typing.append(a);}
+$('#entries')?.after(typing);
+function showTyping(on){
+ typing.hidden=!on;
+ if(on){const face=typing.querySelector('img'),src=document.querySelector('[data-avatar="partner"]:not(.typing-slot img)')?.src;if(src)face.src=src;if(document.body.dataset.page==='talk')scrollLatest();}
+}
+
+/* --- live events --- */
+function open(){
+ source?.close();
+ source=new EventSource('/api/events');
+ source.addEventListener('hello',async()=>{try{await refresh();flush();}catch{}});
+ source.addEventListener('message',e=>addLive(JSON.parse(e.data)));
+ source.addEventListener('presence',e=>{try{window.betweenPresence?.restore([JSON.parse(e.data)]);}catch{}});
+ source.addEventListener('word-photo',e=>{try{window.betweenWordPhotos?.restore([JSON.parse(e.data)]);}catch{}});
+ source.addEventListener('round',e=>{
+  const r=JSON.parse(e.data);
+  showTyping(Boolean(r.running&&r.kind==='reply'));
+  if(!r.running&&r.error)setDraftStatus('这一轮没接通 · 稍后会自动再试');
+ });
+ source.onerror=async()=>{showTyping(false);try{const s=await (await fetch('/api/status',{credentials:'same-origin'})).json();if(!s.authed){source.close();showLogin();}}catch{}};
+}
+async function refresh(){
+ const state=await api('/api/state');
+ syncMessages(state.messages||[]);
+ try{window.betweenPresence?.restore(state.presence||[]);}catch{}
+ try{window.betweenWordPhotos?.restore(state.wordPhotos||[]);}catch{}
+ showTyping(Boolean(state.running));
+ if(state.lastError&&!state.running)setDraftStatus('上一轮没接通 · 稍后会自动再试');
+}
+async function connect(){
+ linked=true;document.body.classList.add('server-linked');
+ const label=$('#demo-label');if(label)label.textContent='示例片段';
+ const note=$('#link-note');if(note)note.textContent='已连上服务器：对话、他的在场和文字照片都存在服务器上，这台设备留一份副本。'+(status?.memory?'记忆页可以看他记得的事（只读）。':'');
+ setDraftStatus('已连接');
+ markRows();setupPush();reportSeen();
+ await refresh();open();flush();
+}
+
+/* --- settings: what is connected --- */
+function markRows(){
+ const rows=[...document.querySelectorAll('section[aria-labelledby="home-heading"] .connection-row:not(.push-row)')];
+ const set=(row,text)=>{const s=row?.querySelector('span:last-child');if(s){s.className='online';s.innerHTML='<i></i>';s.append(text);}};
+ set(rows[0],'已接入');set(rows[1],status?.memory?'已接入':'世界已接入 · 记忆未接入');
+}
+
+/* --- her page in front: his messages are not pushed while she is looking --- */
+let seenTimer=null;
+function reportSeen(){
+ const tell=()=>{if(!linked)return;fetch('/api/seen',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({visible:document.visibilityState==='visible'})}).catch(()=>{});};
+ if(seenTimer)return;tell();
+ document.addEventListener('visibilitychange',tell);window.addEventListener('pagehide',()=>{if(linked)fetch('/api/seen',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'Content-Type':'application/json'},body:'{"visible":false}'}).catch(()=>{});});
+ seenTimer=setInterval(()=>{if(document.visibilityState==='visible')tell();},30000);
+}
+
+/* --- notifications (Web Push). On iPhone only from the Home Screen app. --- */
+const pushRow=node('div','connection-row push-row');
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const ios=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const b64ToBytes=b=>{const s=atob(b.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-b.length%4)%4));return Uint8Array.from(s,c=>c.charCodeAt(0));};
+async function registration(){return navigator.serviceWorker.register('/sw.js',{scope:'/'}).then(()=>navigator.serviceWorker.ready);}
+function pushButtons(label,buttons,note){
+ pushRow.replaceChildren(node('span','',label));
+ const box=node('span','push-actions');
+ for(const [text,fn] of buttons){const b=node('button','push-button',text);b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await fn();}catch(e){toast?.(e.message||'没开成');}b.disabled=false;});box.append(b);}
+ if(!buttons.length)box.append(node('span','offline',note||''));
+ pushRow.append(box);
+ const n=$('#push-note');if(n)n.textContent=buttons.length&&note?note:'';
+}
+async function setupPush(){
+ const section=$('#link-note');if(!section)return;
+ if(!pushRow.isConnected){section.before(pushRow);const n=node('p','section-note','');n.id='push-note';pushRow.after(n);}
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
+  pushButtons('通知',[],ios()&&!standalone()?'先添加到主屏幕':'这个浏览器不支持');
+  const n=$('#push-note');if(n)n.textContent=ios()&&!standalone()?'iPhone 上要先在 Safari 里点「分享 → 添加到主屏幕」，再从主屏幕打开，才能收到他的消息通知。':'';
+  return;
+ }
+ if(Notification.permission==='denied'){pushButtons('通知',[],'被关掉了');const n=$('#push-note');if(n)n.textContent=ios()?'通知被系统关掉了：到 iPhone「设置 → 通知 → BETWEEN US」里打开，再回来。':'通知被浏览器拦下了：到浏览器的网站设置里允许这个网站的通知，再回来。';return;}
+ const reg=await registration();
+ const sub=await reg.pushManager.getSubscription();
+ let known=false;
+ if(sub){try{known=(await api('/api/push?endpoint='+encodeURIComponent(sub.endpoint))).subscribed;}catch{}}
+ if(sub&&known)pushButtons('通知 · 已开启',[['试一条',testPush],['关闭',turnOff]],'他发消息时，这台设备会收到通知（你正看着页面时不会）。');
+ else pushButtons('通知',[['开启',turnOn]],'他发消息时提醒你。');
+}
+async function turnOn(){
+ const permission=await Notification.requestPermission();
+ if(permission!=='granted'){await setupPush();return;}
+ const reg=await registration();
+ const {publicKey}=await api('/api/push');
+ let sub=await reg.pushManager.getSubscription();
+ if(sub){const key=sub.options?.applicationServerKey;const same=key&&new Uint8Array(key).join()===b64ToBytes(publicKey).join();if(!same){await sub.unsubscribe();sub=null;}}
+ sub||=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(publicKey)});
+ await api('/api/push/subscribe',{method:'POST',body:JSON.stringify({subscription:sub.toJSON(),title:prefs?.partnerName||''})});
+ toast?.('通知已开启');await setupPush();
+}
+async function turnOff(){
+ const reg=await registration();const sub=await reg.pushManager.getSubscription();
+ if(sub){await api('/api/push/unsubscribe',{method:'POST',body:JSON.stringify({endpoint:sub.endpoint})}).catch(()=>{});await sub.unsubscribe().catch(()=>{});}
+ toast?.('通知已关闭');await setupPush();
+}
+async function testPush(){
+ const r=await api('/api/push/test',{method:'POST',body:'{}'});
+ toast?.(r.results?.includes('sent')?'已发出，锁屏看看':'没发出去，稍后再试');
+}
+
+/* --- login --- */
+const login=node('dialog','server-login');login.setAttribute('aria-labelledby','server-login-title');
+login.innerHTML='<form method="dialog"><p class="server-login-kicker">BETWEEN US</p><h2 id="server-login-title">输入密码</h2><p class="server-login-copy">这台服务器上的对话需要密码。</p><input class="feature-field" type="password" autocomplete="current-password" required aria-label="密码"><p class="server-login-error" role="alert"></p><div class="confirm-actions"><button type="submit">进入 ↗</button></div></form>';
+document.body.append(login);
+login.addEventListener('cancel',e=>e.preventDefault());
+login.querySelector('form').addEventListener('submit',async e=>{
+ e.preventDefault();const input=login.querySelector('input'),error=login.querySelector('.server-login-error');error.textContent='';
+ try{
+  const r=await fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:input.value})});
+  if(!r.ok){error.textContent=r.status===401?'密码不对。':'暂时连不上服务器。';input.select();return;}
+  input.value='';login.close();await connect();
+ }catch{error.textContent='暂时连不上服务器。';}
+});
+function showLogin(){linked=false;source?.close();if(!login.open)login.showModal();setTimeout(()=>login.querySelector('input').focus(),50);}
+
+/* --- his memories (read-only) on the 02 page --- */
+function decorateMemoryRoom(root){
+ if(!status?.memory||!root)return;
+ const own=[...root.children];
+ const tabs=node('div','memory-source');tabs.setAttribute('role','tablist');
+ const mine=node('button','',"我记下的"),his=node('button','',"他记得的");
+ const panel=node('div','his-memories');panel.hidden=true;
+ for(const b of [mine,his]){b.type='button';b.setAttribute('role','tab');tabs.append(b);}
+ const select=showHis=>{mine.setAttribute('aria-selected',String(!showHis));his.setAttribute('aria-selected',String(showHis));own.forEach(el=>el.hidden=showHis);panel.hidden=!showHis;if(showHis)loadHis(panel);};
+ mine.onclick=()=>select(false);his.onclick=()=>select(true);
+ root.prepend(tabs);root.append(panel);select(false);
+}
+async function loadHis(panel){
+ panel.replaceChildren(node('p','feature-subtitle','他自己留下的记忆。这里只能看。'),node('p','feature-empty','正在翻找…'));
+ try{
+  const r=await api('/api/memories');
+  panel.lastChild.remove();
+  if(!r.memories?.length){const empty=node('p','feature-empty','他还没有留下记忆。');panel.append(empty);return;}
+  for(const m of r.memories){
+   const card=node('article','memory-card his-memory'+(m.pinned?' pinned':''));
+   const meta=[m.created?.slice(0,10),m.domain].filter(Boolean).join(' · ');
+   if(meta)card.append(node('time','',meta));
+   if(m.title)card.append(node('h2','',m.title));
+   card.append(node('p','',m.text||''));
+   panel.append(card);
+  }
+ }catch(error){panel.lastChild.textContent=error.message==='login required'?'请先登录。':'记忆库暂时连不上。';}
+}
+
+window.betweenServer={send,decorateMemoryRoom,get linked(){return linked;}};
+
+(async()=>{
+ try{
+  const r=await fetch('/api/status',{credentials:'same-origin'});
+  if(!r.ok||!(r.headers.get('content-type')||'').includes('application/json'))return;
+  status=await r.json();
+  if(!status.authed){showLogin();return;}
+  await connect();
+ }catch{}
+})();
+window.addEventListener('online',flush);
+})();

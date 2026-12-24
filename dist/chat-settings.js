@@ -67,8 +67,8 @@ $('#cancel-edit').addEventListener('click',cancelEdit);
 $('#draft-form').addEventListener('submit',event=>{
  event.preventDefault();const text=$('#message').value.trim();if(!text)return;
  if(editingId){const next=entries.map(e=>e.id===editingId?{...e,text,edited:true}:e);if(!writeEntries(next))return;cancelEdit();}
- else{const entry={id:crypto.randomUUID(),role:'user',date:new Date().toISOString(),text,edited:false};if(!writeEntries([...entries,entry]))return;$('#message').value='';try{localStorage.removeItem('between-draft');}catch{}}
- undoSnapshot=null;$('#undo-action').hidden=true;demoMode=false;$('#message-search').value='';renderEntries();resizeComposer();$('#draft-status').textContent='已保存 · 尚未连接 AI';scrollLatest();
+ else{const entry={id:crypto.randomUUID(),role:'user',date:new Date().toISOString(),text,edited:false};if(!writeEntries([...entries,entry]))return;window.betweenServer?.send(entry);$('#message').value='';try{localStorage.removeItem('between-draft');}catch{}}
+ undoSnapshot=null;$('#undo-action').hidden=true;demoMode=false;$('#message-search').value='';renderEntries();resizeComposer();if(!window.betweenServer?.linked)$('#draft-status').textContent='已保存 · 尚未连接 AI';scrollLatest();
 });
 $('#message').addEventListener('keydown',event=>{if(event.isComposing||event.keyCode===229||event.key!=='Enter')return;const send=event.ctrlKey||event.metaKey||(prefs.sendKey==='send'&&!event.shiftKey);if(send){event.preventDefault();$('#draft-form').requestSubmit();}});
 $('#message').addEventListener('input',()=>{resizeComposer();if(!editingId&&prefs.saveDraft){try{localStorage.setItem('between-draft',$('#message').value);$('#draft-status').textContent='草稿已保存';}catch{$('#draft-status').textContent='草稿保存失败';}}else if(!editingId)$('#draft-status').textContent='草稿保存已关闭';});

@@ -1,0 +1,231 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createStore } from '../store.mjs';
+import { createEngine } from '../rounds.mjs';
+import { prepareWorkspaces } from '../prompts.mjs';
+import { createFakeRuntime } from '../fake-runtime.mjs';
+import { tempConfig, quiet } from './helpers.mjs';
+
+function setup({ script, config: overrides } = {}) {
+  const config = tempConfig(overrides);
+  const store = createStore(config.dataDir);
+  const runtime = createFakeRuntime({ script });
+  const engine = createEngine({ config, store, runtime, workspaces: prepareWorkspaces(config), log: quiet, delay: async () => {} });
+  return { config, store, runtime, engine };
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+test('her messages in a row become one turn for him', async () => {
+  const { store, runtime, engine } = setup();
+  engine.addUserMessage('ただいま');
+  engine.addUserMessage('ごはん食べた？');
+  await wait(60);
+  await engine.idle();
+  assert.equal(runtime.calls.length, 1);
+  assert.match(runtime.calls[0].prompt, /「ただいま」\n.*「ごはん食べた？」/);
+  assert.ok(runtime.calls[0].workspace.endsWith('him'));
+  assert.equal(runtime.calls[0].agent, 'matsuyama');
+  const messages = store.get('messages');
+  assert.equal(messages.at(-1).role, 'assistant');
+  assert.equal(store.get('state').seenUserUntil, messages[1].date);
+  assert.equal(store.get('presence').at(-1).place, 'テストの場所');
+  assert.equal(store.get('state').himConversation, 'fake-him-1');
+  engine.stop();
+});
+
+test('the conversation id is kept and passed back', async () => {
+  const { runtime, engine } = setup();
+  engine.addUserMessage('一');
+  await wait(60); await engine.idle();
+  engine.addUserMessage('二');
+  await wait(60); await engine.idle();
+  assert.equal(runtime.calls[1].conversationId, 'fake-him-1');
+  engine.stop();
+});
+
+test('a message sent during his turn is answered in the next turn, not lost', async () => {
+  let release;
+  const gate = new Promise(r => (release = r));
+  const { store, runtime, engine } = setup({
+    script: async (request, n) => {
+      if (n === 1) await gate;
+      return { conversationId: 'c', structured: { messages: [`返事${n}`], status: { side: 'here', place: '駅', doing: '待つ', until: '23:00' } } };
+    },
+  });
+  engine.addUserMessage('最初');
+  await wait(40);
+  assert.equal(engine.running, true);
+  engine.addUserMessage('途中');
+  release();
+  await wait(1700); await engine.idle();
+  assert.equal(runtime.calls.length, 2);
+  assert.doesNotMatch(runtime.calls[0].prompt, /途中/);
+  assert.match(runtime.calls[1].prompt, /「途中」/);
+  assert.deepEqual(store.get('messages').map(m => m.text), ['最初', '途中', '返事1', '返事2']);
+  engine.stop();
+});
+
+test('heartbeat: the world goes first, its happening reaches him once', async () => {
+  const { store, runtime, engine } = setup({
+    script: async (request, n) => {
+      if (request.workspace.endsWith('world')) return { conversationId: 'w', structured: { happening: n === 1 ? '駅前に人だかりができている。' : '' } };
+      return { conversationId: 'h', structured: { messages: [], status: { side: 'there', place: '駅前', doing: '様子を見る', until: '16:00' } } };
+    },
+  });
+  engine.runNow('heartbeat');
+  await engine.idle();
+  assert.equal(runtime.calls.length, 2);
+  assert.ok(runtime.calls[0].workspace.endsWith('world'));
+  assert.equal(runtime.calls[0].agent, 'world');
+  assert.doesNotMatch(runtime.calls[0].prompt, /secret game script/, 'scripts live in the world folder, not in the turn');
+  assert.match(runtime.calls[1].prompt, /【まわりで】\n駅前に人だかりができている。/);
+  assert.ok(store.get('worldLog')[0].deliveredAt);
+  assert.equal(store.get('messages').length, 0, 'he may stay silent');
+  assert.ok(store.get('state').nextWakeAt);
+  engine.runNow('heartbeat');
+  await engine.idle();
+  assert.doesNotMatch(runtime.calls[3].prompt, /人だかり/);
+  engine.stop();
+});
+
+test('a word photo is kept with his side', async () => {
+  const { store, engine } = setup({
+    script: async request => request.workspace.endsWith('world')
+      ? { structured: { happening: '' } }
+      : { structured: { messages: [], status: { side: 'there', place: '屋上', doing: '見張り', until: '20:00' }, word_photo: { place: '屋上', text: '給水塔の影が長い。' } } },
+  });
+  engine.runNow('heartbeat');
+  await engine.idle();
+  const [photo] = store.get('wordPhotos');
+  assert.equal(photo.side, 'there');
+  assert.equal(photo.text, '給水塔の影が長い。');
+  engine.stop();
+});
+
+test('same status twice keeps its first time', async () => {
+  const { store, engine } = setup({
+    script: async () => ({ structured: { messages: [], status: { side: 'here', place: '部屋', doing: '寝る', until: '07:00' } } }),
+  });
+  engine.runNow('heartbeat'); await engine.idle();
+  const first = store.get('presence')[0].at;
+  engine.runNow('heartbeat'); await engine.idle();
+  assert.equal(store.get('presence').length, 1);
+  assert.equal(store.get('presence')[0].at, first);
+  engine.stop();
+});
+
+test('a failed reply turn is recorded, her message stays unseen and is retried', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let fail = true;
+  const { store, runtime, engine } = setup({
+    script: async () => {
+      if (fail) throw new Error('quota exceeded');
+      return { structured: { messages: ['ごめん'], status: { side: 'here', place: '家', doing: '休む', until: '22:00' } } };
+    },
+  });
+  engine.addUserMessage('大丈夫？');
+  t.mock.timers.tick(25);
+  await Promise.resolve(); await new Promise(r => setImmediate(r));
+  assert.equal(store.get('state').lastError.message, 'quota exceeded');
+  assert.equal(store.get('state').seenUserUntil, null);
+  fail = false;
+  t.mock.timers.tick(60_000);
+  await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
+  t.mock.timers.reset();
+  await engine.idle();
+  assert.equal(runtime.calls.length >= 2, true);
+  assert.equal(store.get('messages').at(-1).text, 'ごめん');
+  assert.equal(store.get('state').lastError, null);
+  engine.stop();
+});
+
+test('a resent message with the same id is not stored twice', () => {
+  const { store, engine } = setup();
+  const a = engine.addUserMessage('一回だけ', 'client-id-123');
+  const b = engine.addUserMessage('一回だけ', 'client-id-123');
+  assert.equal(a.id, b.id);
+  assert.equal(store.get('messages').length, 1);
+  assert.throws(() => engine.addUserMessage('   '), /empty/);
+  engine.stop();
+});
+
+test('a long conversation is renewed; the new one opens with the recent record he has seen', async () => {
+  const usage = [5_000, 250_000, 6_000];
+  const { store, runtime, engine } = setup({
+    config: { sessionTokens: 200_000 },
+    script: async (request, n) => ({
+      conversationId: request.conversationId || `conv-${n}`,
+      usage: { input_tokens: usage[n - 1] ?? 1000 },
+      structured: { messages: [`返事${n}`], status: { side: 'here', place: '研究室', doing: `作業${n}`, until: '23:00' } },
+    }),
+  });
+  for (const line of ['一つ目', '二つ目', '三つ目']) {
+    engine.addUserMessage(line);
+    await wait(60); await engine.idle();
+  }
+  assert.equal(runtime.calls[0].conversationId, null);
+  assert.doesNotMatch(runtime.calls[0].prompt, /【これまで】/, 'nothing to carry on the very first turn');
+  assert.equal(runtime.calls[1].conversationId, 'conv-1');
+  assert.equal(runtime.calls[2].conversationId, null, 'renewed after the context passed the limit');
+  const third = runtime.calls[2].prompt;
+  assert.match(third, /^【これまで】/);
+  assert.match(third, /彼女「一つ目」[\s\S]*あなた「返事1」[\s\S]*彼女「二つ目」[\s\S]*あなた「返事2」/);
+  assert.match(third, /◇ あなたが書いた現在地[\s\S]*作業2/);
+  const [recap, now] = third.split('【いま】');
+  assert.doesNotMatch(recap, /三つ目/, 'the new message is not in the record');
+  assert.match(now, /【彼女から】\n.*「三つ目」/);
+  const s = store.get('state');
+  assert.equal(s.himConversation, 'conv-3');
+  assert.equal(s.himContext, 6_000);
+  assert.equal(s.himSessions, 2);
+  assert.ok(s.himRenewedAt);
+  engine.stop();
+});
+
+test('history without a conversation (e.g. a lost id) also gets the record', async () => {
+  const { store, runtime, engine } = setup();
+  store.set('messages', [{ id: 'm1', role: 'user', text: '前の話', date: '2026-12-24T10:00:00.000Z' }, { id: 'm2', role: 'assistant', text: '前の返事', date: '2026-12-24T10:01:00.000Z' }]);
+  store.update('state', s => ({ ...s, seenUserUntil: '2026-12-24T10:00:00.000Z' }));
+  engine.addUserMessage('続き');
+  await wait(60); await engine.idle();
+  assert.match(runtime.calls[0].prompt, /【これまで】[\s\S]*彼女「前の話」[\s\S]*あなた「前の返事」[\s\S]*【いま】/);
+  engine.stop();
+});
+
+test('two failed turns in a row renew the conversation; quota errors do not count', async t => {
+  const errors = ['quota exceeded for this period', 'stream broke', 'stream broke'];
+  const { store, runtime, engine } = setup({
+    script: async (request, n) => {
+      if (n === 1) return { conversationId: 'conv-1', usage: { input_tokens: 4000 }, structured: { messages: ['はい'], status: { side: 'here', place: '家', doing: '休む', until: '23:00' } } };
+      if (n <= 4) throw new Error(errors[n - 2]);
+      return { conversationId: request.conversationId || 'conv-new', structured: { messages: ['戻った'], status: { side: 'here', place: '家', doing: '休む', until: '23:00' } } };
+    },
+  });
+  t.after(() => engine.stop());
+  engine.addUserMessage('一');
+  await wait(60); await engine.idle();
+  for (let i = 0; i < 4; i++) { engine.addUserMessage(`再${i}`); await wait(60); await engine.idle(); }
+  assert.equal(store.get('state').himFailures, 0);
+  const ids = runtime.calls.filter(c => c.agent === 'matsuyama').map(c => c.conversationId);
+  assert.deepEqual(ids.slice(0, 4), [null, 'conv-1', 'conv-1', 'conv-1']);
+  assert.equal(ids[4], null, 'renewed after two real failures (the quota one did not count)');
+  assert.equal(store.get('state').himConversation, 'conv-new');
+  engine.stop();
+});
+
+test('the world conversation is renewed on its own size', async () => {
+  const { store, runtime, engine } = setup({
+    config: { sessionTokens: 10_000 },
+    script: async (request, n) => request.agent === 'world'
+      ? { conversationId: request.conversationId || `world-${n}`, usage: { input_tokens: 20_000 }, structured: { happening: '' } }
+      : { conversationId: request.conversationId || 'him', usage: { input_tokens: 100 }, structured: { messages: [], status: { side: 'here', place: '家', doing: '休む', until: '23:00' } } },
+  });
+  engine.runNow('heartbeat'); await engine.idle();
+  engine.runNow('heartbeat'); await engine.idle();
+  const worldIds = runtime.calls.filter(c => c.agent === 'world').map(c => c.conversationId);
+  assert.deepEqual(worldIds, [null, null]);
+  const himIds = runtime.calls.filter(c => c.agent === 'matsuyama').map(c => c.conversationId);
+  assert.deepEqual(himIds, [null, 'him']);
+  assert.equal(store.get('state').worldContext, 20_000);
+  engine.stop();
+});

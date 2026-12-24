@@ -1,0 +1,58 @@
+// Settings come from the environment (server/.env is read at start, see package.json).
+// Nothing secret is written to the repo: the card, the world scripts, keys and data live outside it
+// or under data/, which git ignores.
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const home = os.homedir();
+const expand = p => (p && p.startsWith('~/') ? path.join(home, p.slice(2)) : p);
+const env = process.env;
+const num = (value, fallback) => (Number.isFinite(Number(value)) && value !== '' ? Number(value) : fallback);
+
+export function loadConfig(overrides = {}) {
+  const host = env.HOST || '127.0.0.1';
+  const config = {
+    repo,
+    host,
+    port: num(env.PORT, 4173),
+    // The address people open when a reverse proxy (Caddy) sits in front. Set means: reachable from outside.
+    publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
+    staticDir: path.join(repo, 'dist'),
+    // Outside the repo by default: the CLI looks for instruction files up to the git root, and data never gets committed.
+    dataDir: expand(env.DATA_DIR) || path.join(home, '.between-us'),
+    cardFile: expand(env.CARD_FILE) || path.join(home, 'matsuyama-cards', 'matsuyama.md'),
+    worldFile: expand(env.WORLD_FILE) || path.join(home, 'matsuyama-cards', 'world-scripts.md'),
+    runtime: env.RUNTIME || 'agy', // 'agy' or 'fake' (tests, or trying the page without a model)
+    agyBin: expand(env.AGY_BIN) || path.join(home, '.local', 'bin', 'agy'),
+    // Chosen 12/24 after comparing replies against his card: Neon XHigh for him, Neon High for the world.
+    // No time difference with her: her phone's zone once it has reported one, this until then.
+    timeZone: env.TIME_ZONE || 'Asia/Tokyo',
+    webSearch: env.WEB_SEARCH !== 'off',
+    modelHim: env.MODEL_HIM ?? 'gemini-4-neon-xhigh',
+    modelWorld: env.MODEL_WORLD ?? 'gemini-4-neon-high',
+    // A conversation is started afresh once its context passes this many tokens.
+    sessionTokens: num(env.SESSION_TOKENS, 200_000),
+    runTimeoutMs: num(env.RUN_TIMEOUT_MS, 300_000),
+    fakeDelayMs: num(env.FAKE_DELAY_MS, 0),
+    appPassword: env.APP_PASSWORD || '',
+    heartbeat: env.HEARTBEAT === 'on',
+    replyDebounceMs: num(env.REPLY_DEBOUNCE_MS, 6000),
+    ombreUrl: (env.OMBRE_URL || '').replace(/\/+$/, ''),
+    ombreToken: env.OMBRE_MCP_TOKEN || '',
+    ombreDashboardPassword: env.OMBRE_DASHBOARD_PASSWORD || '',
+    ombreTools: (env.OMBRE_TOOLS || '').split(',').map(t => t.trim()).filter(Boolean),
+    ...overrides,
+  };
+  // Only a loopback address with no proxy in front counts as private (no password, manual rounds allowed).
+  config.loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.host) && !config.publicUrl;
+  return config;
+}
+
+export function checkConfig(config) {
+  const problems = [];
+  if (!config.appPassword && !config.loopback) problems.push('APP_PASSWORD is required when the server can be reached from outside (HOST not loopback, or PUBLIC_URL set).');
+  if (!['agy', 'fake'].includes(config.runtime)) problems.push(`RUNTIME must be "agy" or "fake", not "${config.runtime}".`);
+  return problems;
+}
