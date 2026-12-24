@@ -128,20 +128,23 @@ test('workspaces: one custom agent per folder, default prompt and tools excluded
   assert.match(himOff, /\ntools: \["finish"\]\n/, 'WEB_SEARCH=off takes it away');
 });
 
-test('workspaces with Ombre: only once its tool names are given; MCP config for him only', () => {
-  const unchecked = prepareWorkspaces(tempConfig({ ombreUrl: 'http://127.0.0.1:18001', ombreToken: 'test-token' }));
-  assert.equal(fs.existsSync(path.join(unchecked.him, '.agents', 'mcp_config.json')), false);
-  const config = tempConfig({ ombreUrl: 'http://127.0.0.1:18001', ombreToken: 'test-token', ombreTools: ['breath', 'hold'] });
+test('workspaces with memory: no MCP for him, the memory note and the keep field instead', () => {
+  const config = tempConfig({ ombreUrl: 'http://127.0.0.1:18001', ombreToken: 'test-token' });
+  fs.mkdirSync(path.join(config.dataDir, 'agents', 'him', '.agents'), { recursive: true });
+  fs.writeFileSync(path.join(config.dataDir, 'agents', 'him', '.agents', 'mcp_config.json'), '{}');
   const ws = prepareWorkspaces(config);
-  const mcp = JSON.parse(fs.readFileSync(path.join(ws.him, '.agents', 'mcp_config.json'), 'utf8'));
-  assert.equal(mcp.mcpServers.ombre.serverUrl, 'http://127.0.0.1:18001/mcp');
-  assert.equal(fs.existsSync(path.join(ws.world, '.agents', 'mcp_config.json')), false);
-  assert.deepEqual(JSON.parse(fs.readFileSync(ws.settingsFile, 'utf8')).permissions.allow, ['mcp(ombre/*)']);
+  assert.equal(fs.existsSync(path.join(ws.him, '.agents', 'mcp_config.json')), false, 'old MCP config removed');
+  assert.deepEqual(JSON.parse(fs.readFileSync(ws.settingsFile, 'utf8')).permissions.allow, []);
   const him = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(him, /\ntools: \["finish","search_web","breath","hold"\]\n/);
-  assert.match(him, /ombre/);
-  assert.match(fs.readFileSync(path.join(ws.world, '.agents', 'agents', 'world.md'), 'utf8'), /\ntools: \["finish"\]\n/);
-  assert.equal(fs.statSync(path.join(ws.him, '.agents', 'mcp_config.json')).mode & 0o077, 0, 'token file private');
+  assert.match(him, /\ntools: \["finish","search_web"\]\n/);
+  assert.match(him, /【思い出すこと】/);
+  assert.match(him, /`keep`/);
+  assert.doesNotMatch(him, /test-token/);
+  const schema = JSON.parse(fs.readFileSync(ws.himSchema, 'utf8'));
+  assert.ok(schema.properties.keep, 'keep field with memory on');
+  const off = prepareWorkspaces(tempConfig());
+  assert.equal(JSON.parse(fs.readFileSync(off.himSchema, 'utf8')).properties.keep, undefined, 'no keep field without memory');
+  assert.doesNotMatch(fs.readFileSync(path.join(off.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /思い出すこと/);
 });
 
 test('agy envelope parsing', () => {

@@ -22,7 +22,8 @@ These notes describe how the days come to you here; they are not about who you a
 - You can search the web (search_web). Files and the shell are not available here.
 `;
 
-const HIM_MEMORY_NOTE = `- The memory tools (ombre) hold what you have kept from these days. Keep what matters to you, and search them when you want to recall something.
+const HIM_MEMORY_NOTE = `- 【思い出すこと】, when a turn has it, is what comes back to you from your own memory about this moment: things you kept on earlier days, in the words you kept them in, each after the day you kept it.
+- \`keep\` (in the JSON): anything from this moment you want to remember later, in your own words, one item per thing. Nothing is kept unless you put it here; leave it out when there is nothing you want to keep.
 `;
 
 const WORLD_NOTES = `
@@ -60,6 +61,21 @@ export const HIM_SCHEMA = {
   },
   required: ['messages', 'status'],
 };
+
+// With memory on, his reply can also carry what he wants to keep.
+export function himSchemaFor(withMemory) {
+  if (!withMemory) return HIM_SCHEMA;
+  return {
+    ...HIM_SCHEMA,
+    properties: {
+      ...HIM_SCHEMA.properties,
+      keep: {
+        type: 'array',
+        items: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string' } }, required: ['content'] },
+      },
+    },
+  };
+}
 
 export const WORLD_SCHEMA = {
   type: 'object',
@@ -104,33 +120,30 @@ export function prepareWorkspaces(config) {
 
   const card = fs.readFileSync(config.cardFile, 'utf8').trim();
   const scripts = fs.readFileSync(config.worldFile, 'utf8').trim();
-  // Ombre's tools are named in OMBRE_TOOLS once they have been checked against the real server.
-  const ombreTools = config.ombreUrl && config.ombreToken ? config.ombreTools || [] : [];
-  const withOmbre = ombreTools.length > 0;
+  // His memory is reached by the server (memory.mjs), not by MCP tools of his own.
+  const withMemory = Boolean(config.ombreUrl && config.ombreToken);
   for (const dir of [him, world]) {
     const old = path.join(dir, 'AGENTS.md'); // earlier layout; would load as an extra rules file
     if (fs.existsSync(old)) fs.rmSync(old);
   }
   writeIfChanged(path.join(him, '.agents', 'agents', `${HIM_AGENT}.md`), agentFile({
-    name: HIM_AGENT, description: '松山隆二', tools: ['finish', ...(config.webSearch ? ['search_web'] : []), ...ombreTools],
-    body: `${card}\n${HIM_NOTES}${withOmbre ? HIM_MEMORY_NOTE : ''}`,
+    name: HIM_AGENT, description: '松山隆二', tools: ['finish', ...(config.webSearch ? ['search_web'] : [])],
+    body: `${card}\n${HIM_NOTES}${withMemory ? HIM_MEMORY_NOTE : ''}`,
   }));
   writeIfChanged(path.join(world, '.agents', 'agents', `${WORLD_AGENT}.md`), agentFile({
     name: WORLD_AGENT, description: 'The world around 松山隆二', tools: ['finish'],
     body: `${scripts}\n${WORLD_NOTES}`,
   }));
 
-  const mcpFile = path.join(him, '.agents', 'mcp_config.json');
-  if (withOmbre) {
-    writeIfChanged(mcpFile, JSON.stringify({ mcpServers: { ombre: { serverUrl: `${config.ombreUrl}/mcp`, headers: { Authorization: `Bearer ${config.ombreToken}` } } } }, null, 1));
-  } else if (fs.existsSync(mcpFile)) fs.rmSync(mcpFile);
+  const mcpFile = path.join(him, '.agents', 'mcp_config.json'); // earlier layout: no MCP for him any more
+  if (fs.existsSync(mcpFile)) fs.rmSync(mcpFile);
 
   const deny = ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)'];
-  const settings = { permissions: { deny, allow: withOmbre ? ['mcp(ombre/*)'] : [] } };
+  const settings = { permissions: { deny, allow: [] } };
   const settingsFile = path.join(root, 'agy-settings.json');
   writeIfChanged(settingsFile, JSON.stringify(settings, null, 1));
   const himSchema = path.join(root, 'him-schema.json'), worldSchema = path.join(root, 'world-schema.json');
-  writeIfChanged(himSchema, JSON.stringify(HIM_SCHEMA));
+  writeIfChanged(himSchema, JSON.stringify(himSchemaFor(withMemory)));
   writeIfChanged(worldSchema, JSON.stringify(WORLD_SCHEMA));
   return { him, world, settingsFile, himSchema, worldSchema, himAgent: HIM_AGENT, worldAgent: WORLD_AGENT };
 }
@@ -161,7 +174,7 @@ export function recapBlock({ now = new Date(), tz, messages = [], statuses = [],
   return lines.join('\n');
 }
 
-export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], happening, lastStatus, recap = '' }) {
+export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], happening, lastStatus, recap = '', memories = '' }) {
   const gap = gapLabel(lastRoundAt, now);
   const lines = [];
   if (recap) lines.push(recap.trim(), '');
@@ -169,6 +182,7 @@ export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], h
   if (newMessages.length) lines.push('【彼女から】', ...newMessages.map(m => messageLine(m, now, tz)), '');
   else lines.push('【彼女から】新しいメッセージはない。', '');
   if (happening) lines.push('【まわりで】', happening.trim(), '');
+  if (memories) lines.push('【思い出すこと】', memories.trim(), '');
   lines.push(`【前回のあなた】${statusLine(lastStatus) || 'まだ書いていない。'}`);
   return lines.join('\n');
 }

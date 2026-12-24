@@ -42,7 +42,6 @@ export function loadConfig(overrides = {}) {
     ombreUrl: (env.OMBRE_URL || '').replace(/\/+$/, ''),
     ombreToken: env.OMBRE_MCP_TOKEN || '',
     ombreDashboardPassword: env.OMBRE_DASHBOARD_PASSWORD || '',
-    ombreTools: (env.OMBRE_TOOLS || '').split(',').map(t => t.trim()).filter(Boolean),
     ...overrides,
   };
   // Only a loopback address with no proxy in front counts as private (no password, manual rounds allowed).

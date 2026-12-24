@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createMemory, tidyMemories } from '../memory.mjs';
+import { cleanHimOutput, createEngine } from '../rounds.mjs';
+import { createStore } from '../store.mjs';
+import { prepareWorkspaces } from '../prompts.mjs';
+import { tempConfig, quiet } from './helpers.mjs';
+
+// A stand-in Ombre speaking MCP over Streamable HTTP (SSE-framed answers, like the real one can send).
+async function fakeOmbre({ forgetAfter = Infinity } = {}) {
+  const calls = [];
+  let sessions = 0, served = 0;
+  const live = new Set();
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', c => (body += c));
+    req.on('end', () => {
+      if (req.headers.authorization !== 'Bearer t0ken') { res.writeHead(401).end(); return; }
+      const msg = JSON.parse(body);
+      if (msg.method === 'initialize') {
+        const sid = `s${++sessions}`; live.add(sid);
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'mcp-session-id': sid });
+        res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-06-18', capabilities: {} } })}\n\n`);
+        return;
+      }
+      const sid = req.headers['mcp-session-id'];
+      if (!live.has(sid)) { res.writeHead(404).end(); return; }
+      if (msg.method === 'notifications/initialized') { res.writeHead(202).end(); return; }
+      calls.push({ name: msg.params.name, args: msg.params.arguments, sid });
+      if (++served >= forgetAfter) { live.clear(); served = -Infinity; }
+      const text = msg.params.name === 'breath_search' ? `[bucket_id:b5ff94752e64]\n（12月20日（日））彼女はケーキが好きだと言った (query: ${msg.params.arguments.query})\n👣 Footprint：LLM经hold创建`
+        : msg.params.name === 'breath' ? '=== 浮现记忆 ===\n[权重:8.92] [bucket_id:a1]\n矢野のこと' : '新建→c3 饮食';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text }] } }));
+    });
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${server.address().port}`, calls, close: () => new Promise(r => server.close(r)) };
+}
+
+test('memory: off without settings; recall, surface and keep over MCP with the token', async () => {
+  assert.equal(createMemory({ ombreUrl: '', ombreToken: '' }).enabled, false);
+  assert.equal(await createMemory({ ombreUrl: '', ombreToken: '' }).recall('x'), '');
+  const ombre = await fakeOmbre();
+  const memory = createMemory({ ombreUrl: ombre.url, ombreToken: 't0ken' }, { log: quiet });
+  assert.match(await memory.recall('ケーキ'), /ケーキが好き/);
+  assert.equal(await memory.recall('   '), '', 'nothing to look for, no call');
+  assert.match(await memory.surface(), /矢野/);
+  assert.equal(await memory.recall('ケーキ'), '（12月20日（日））彼女はケーキが好きだと言った (query: ケーキ)', 'markers gone');
+  assert.equal(await memory.surface(), '矢野のこと');
+  const saved = await memory.keep([{ content: '彼女は平安夜に予定がないと言った', title: '12/24' }], '12月24日（木）');
+  assert.equal(saved.length, 1);
+  assert.deepEqual(ombre.calls.map(c => c.name), ['breath_search', 'breath', 'breath_search', 'breath', 'hold']);
+  assert.deepEqual(ombre.calls[4].args, { content: '（12月24日（木））彼女は平安夜に予定がないと言った', title: '12/24' });
+  assert.equal(new Set(ombre.calls.map(c => c.sid)).size, 1, 'one session reused');
+  await ombre.close();
+});
+
+test('memory: a restarted Ombre (session gone) gets a new session; a wrong token or a dead server recalls nothing', async () => {
+  const ombre = await fakeOmbre({ forgetAfter: 1 });
+  const memory = createMemory({ ombreUrl: ombre.url, ombreToken: 't0ken' }, { log: quiet });
+  await memory.recall('a');
+  assert.match(await memory.recall('b'), /query: b/);
+  assert.equal(new Set(ombre.calls.map(c => c.sid)).size, 2);
+  assert.equal(await createMemory({ ombreUrl: ombre.url, ombreToken: 'wrong' }, { log: quiet }).recall('a'), '');
+  await ombre.close();
+  assert.equal(await memory.recall('c'), '', 'Ombre down: the turn goes on without memories');
+});
+
+test('tidying Ombre answers: real empty-pool and no-match notices, markers stripped', () => {
+  assert.equal(tidyMemories('我的记忆池现在是空的。\n想给我留点种子？用 hold(content="...") 写下第一条；'), '');
+  assert.equal(tidyMemories('没有匹配到「ケーキ」相关的记忆。\n可以换个关键词试试'), '');
+  assert.equal(tidyMemories('=== 浮现记忆 ===\n[权重:8.92] [bucket_id:b5ff94752e64]\n（テスト）彼女はケーキが好き。\n👣 Footprint：LLM经hold创建\n\n\n\n[权重:3.1] [bucket_id:c2]\n二つ目'), '（テスト）彼女はケーキが好き。\n\n二つ目');
+});
+
+test('his keep field: strings or objects, at most three, empty ones dropped', () => {
+  const out = cleanHimOutput({ messages: [], keep: ['一つ目', { title: 'T', content: '二つ目' }, { content: ' ' }, 7, '三つ目', '四つ目'] });
+  assert.deepEqual(out.keep, [{ content: '一つ目' }, { title: 'T', content: '二つ目' }, { content: '三つ目' }]);
+  assert.deepEqual(cleanHimOutput({ messages: [] }).keep, []);
+});
+
+test('engine: memories about her message reach his turn; what he keeps is saved', async () => {
+  const config = tempConfig({ ombreUrl: 'http://memory.test', ombreToken: 'x' });
+  const store = createStore(config.dataDir);
+  const prompts = [], kept = [];
+  let keptDay = '';
+  const memory = {
+    enabled: true,
+    recall: async q => (q.includes('ケーキ') ? '12/20 彼女はケーキが好きだと言った' : ''),
+    surface: async () => '矢野のこと',
+    keep: async (items, day) => { kept.push(...items); keptDay = day; return items; },
+  };
+  const runtime = {
+    name: 'fake',
+    async run(r) {
+      prompts.push(r.prompt);
+      return { conversationId: 'c1', usage: { input_tokens: 100 }, structured: { messages: ['覚えてる'], status: { side: 'here', place: '研究室', doing: '読書', until: '23:00' }, keep: ['彼女はまたケーキの話をした'] } };
+    },
+  };
+  const engine = createEngine({ config, store, runtime, workspaces: prepareWorkspaces(config), memory, log: quiet, delay: async () => {} });
+  engine.addUserMessage('ケーキ食べたい');
+  await new Promise(r => setTimeout(r, 60));
+  await engine.idle();
+  assert.match(prompts[0], /【思い出すこと】\n矢野のこと\n\n12\/20 彼女はケーキが好きだと言った/, 'first turn of a conversation: surfaced, then recalled');
+  await new Promise(r => setTimeout(r, 10));
+  assert.deepEqual(kept, [{ content: '彼女はまたケーキの話をした' }]);
+  assert.match(keptDay, /^\d{1,2}月\d{1,2}日（.）$/, 'kept with the day, on her clock');
+  engine.addUserMessage('おやすみ');
+  await new Promise(r => setTimeout(r, 60));
+  await engine.idle();
+  assert.doesNotMatch(prompts[1], /思い出すこと/, 'nothing recalled, nothing surfaced mid-conversation: no block');
+  engine.stop();
+});

@@ -31,7 +31,7 @@ npm start       # 接 Antigravity CLI（agy），需要先在这台机器上 agy
 
 - 托管 `dist/`，同一个地址打开就是连上服务器的网页；对话、他的在场、文字照片存在服务器上，网页留一份副本，实时推送（SSE）。没网时她发的话先存在本机，连上后补发。
 - 她发消息后等几秒（她常常连着发），给他一轮；`HEARTBEAT=on` 时，到了他自己写的 `until` 时间，世界先走一步、写下他身边发生的事，再轮到他。
-- 他和世界是两个独立的 agy 会话、两个工作目录（默认在 `~/.between-us/agents/`），各是一个自定义 agent（`.agents/agents/*.md`，`excludeDefaultComponents: true`）：模型只看到人设卡或世界剧本加一段运作说明，没有 Antigravity 自带的编程提示词；工具只有交回结果用的 `finish`（他配置了 Ombre 时再加记忆工具）。他的目录里没有剧本。
+- 他和世界是两个独立的 agy 会话、两个工作目录（默认在 `~/.between-us/agents/`），各是一个自定义 agent（`.agents/agents/*.md`，`excludeDefaultComponents: true`）：模型只看到人设卡或世界剧本加一段运作说明，没有 Antigravity 自带的编程提示词；工具只有交回结果用的 `finish` 和搜索。他的目录里没有剧本。
 - 模型：他用 Gemini Neon XHigh，世界用 Neon High（`MODEL_HIM` / `MODEL_WORLD` 可改）。
 - 会话超过 20 万 token（`SESSION_TOKENS`）或连着失败两次，就开新会话；新会话第一轮带上「これまで」：最近的对话、他写过的状态、世界里发生的事和他的文字照片。
 - 他和你没有时差：页面每次请求都带上手机的时区，他和世界的钟跟着它走（手机还没报过时用 `TIME_ZONE`）。
@@ -39,6 +39,7 @@ npm start       # 接 Antigravity CLI（agy），需要先在这台机器上 agy
 - 通知（Web Push）：服务器自己生成 VAPID 密钥（数据目录里的 `vapid.json`），不依赖第三方库。设置 → 家庭连接 → 通知 里开启；iPhone 要先「添加到主屏幕」，从主屏幕打开才能开。你正看着页面时他的消息不推送。iPhone 收到的是声明式推送（iOS 18.4 起），不会被系统当成静默推送取消订阅。
 - 主屏幕 app：`manifest.webmanifest`、`sw.js`（只管通知，不缓存）、`icons/`。主屏幕打开时顶上留出状态栏的高度再加 24px（iOS 27 状态栏下那道模糊）。
 - 设置了 `APP_PASSWORD` 才能对外监听；网页会先要密码，登录后 180 天有效（HttpOnly cookie）。
+- 记忆（Ombre）：agy 无界面运行时只会懒加载 MCP 工具（要先读工具说明文件再用 `call_mcp_tool`），没有文件权限的自定义 agent 用不了，所以由服务器替他连 Ombre（`server/memory.mjs`）。每轮开始前拿她发来的话（心跳时是身边发生的事）去搜，相关的记忆放在「【思い出すこと】」里给他；新会话的第一轮再加上 Ombre 默认浮现的记忆。他回复里的 `keep` 是他自己决定记下的事，服务器在前面加上日期存进去。交给他之前去掉 Ombre 给程序看的标记。
 - 配置了 Ombre 的地址和 Dashboard 密码时，记忆页多一个「他记得的」，只读。
 
 人设卡和世界剧本不在这个仓库里（默认读 `~/matsuyama-cards/`），对话数据也不在（默认 `~/.between-us/`）。

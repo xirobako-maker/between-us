@@ -13,6 +13,7 @@ import { createAgyRuntime } from './agy.mjs';
 import { createFakeRuntime } from './fake-runtime.mjs';
 import { createOmbreReader } from './ombre.mjs';
 import { createPush } from './push.mjs';
+import { createMemory } from './memory.mjs';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -26,7 +27,8 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
   const store = createStore(config.dataDir);
   const workspaces = prepareWorkspaces(config);
   runtime ||= config.runtime === 'fake' ? createFakeRuntime({ delayMs: config.fakeDelayMs }) : createAgyRuntime(config, log);
-  const engine = createEngine({ config, store, runtime, workspaces, log });
+  const memory = createMemory(config, { log, ...(fetchImpl ? { fetchImpl } : {}) });
+  const engine = createEngine({ config, store, runtime, workspaces, memory, log });
   const ombre = createOmbreReader(config);
   const push = createPush({ config, store, log, ...(fetchImpl ? { fetchImpl } : {}) });
   // While her page is open and in front, it says so every half minute; his messages are then not pushed.
@@ -178,7 +180,7 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
     }
   });
   server.on('close', () => { engine.stop(); clearInterval(ping); for (const c of clients) c.end(); });
-  return { server, engine, store, runtime, workspaces };
+  return { server, engine, store, runtime, workspaces, memory };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

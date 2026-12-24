@@ -5,7 +5,7 @@
 import { EventEmitter } from 'node:events';
 import { newId } from './store.mjs';
 import { himTurn, worldTurn, recapBlock } from './prompts.mjs';
-import { nextTime, validZone } from './time.mjs';
+import { nextTime, validZone, stamp } from './time.mjs';
 
 const MIN = 60_000;
 const RECAP_MESSAGES = 40, RECAP_CHARS = 8000;
@@ -23,7 +23,12 @@ export function cleanHimOutput(raw) {
     : null;
   const w = raw.word_photo && typeof raw.word_photo === 'object' ? raw.word_photo : null;
   const wordPhoto = w && clip(w.text, 800) ? { place: clip(w.place, 60), text: clip(w.text, 800) } : null;
-  return { messages, status, wordPhoto };
+  // What he chose to remember: at most three things a turn.
+  const keep = (Array.isArray(raw.keep) ? raw.keep : [])
+    .map(k => (typeof k === 'string' ? { content: clip(k, 2000) } : k && typeof k === 'object' ? { title: clip(k.title, 80), content: clip(k.content, 2000) } : null))
+    .filter(k => k && k.content)
+    .slice(0, 3);
+  return { messages, status, wordPhoto, keep };
 }
 
 // When his next turn comes, from the "HH:MM" he gave. A time just passed means "now-ish", not tomorrow.
@@ -34,7 +39,7 @@ export function wakeFromUntil(until, now = new Date(), tz) {
   return new Date(Math.min(Math.max(at.getTime(), now.getTime() + 10 * MIN), now.getTime() + 12 * 60 * MIN));
 }
 
-export function createEngine({ config, store, runtime, workspaces, log = console, delay = ms => new Promise(r => setTimeout(r, ms)) }) {
+export function createEngine({ config, store, runtime, workspaces, memory = null, log = console, delay = ms => new Promise(r => setTimeout(r, ms)) }) {
   const events = new EventEmitter();
   let running = false, stopped = false, replyTimer = null, wakeTimer = null, retryTimer = null, retried = false;
   const queue = new Set();
@@ -137,11 +142,21 @@ export function createEngine({ config, store, runtime, workspaces, log = console
       const conversationId = renew ? null : state().himConversation;
       const newMessages = unseen();
       const pendingWorld = store.get('worldLog').filter(w => !w.deliveredAt);
+      const happening = pendingWorld.map(w => w.text).join('\n\n');
+      // What comes back to him: memories about what reached him this turn, and at the start of a new
+      // stretch of conversation also what surfaces on its own.
+      let memories = '';
+      if (memory?.enabled) {
+        const recalled = await memory.recall([...newMessages.map(m => m.text), happening].join('\n'));
+        const surfaced = conversationId ? '' : await memory.surface();
+        memories = [surfaced, recalled].filter(Boolean).join('\n\n');
+      }
       const prompt = himTurn({
         now, tz: zone(), lastRoundAt: state().lastRoundAt, newMessages,
-        happening: pendingWorld.map(w => w.text).join('\n\n'),
+        happening,
         lastStatus: store.get('presence').at(-1),
         recap: conversationId ? '' : recap(now),
+        memories,
       });
       const result = await runtime.run({
         workspace: workspaces.him, agent: workspaces.himAgent, prompt, conversationId,
@@ -174,8 +189,10 @@ export function createEngine({ config, store, runtime, workspaces, log = console
         store.update('messages', list => [...list, message]);
         events.emit('message', message);
       }
+      // Saved in the background: Ombre tags each memory with a model call, which can take a while.
+      if (out.keep.length && memory?.enabled) memory.keep(out.keep, stamp(now, zone()).replace(/\s?\d{2}:\d{2}$/, '')).catch(() => {});
       retried = false;
-      log.info?.(`[round] ${kind}: ${out.messages.length} message(s), next ${state().nextWakeAt}`);
+      log.info?.(`[round] ${kind}: ${out.messages.length} message(s)${out.keep.length ? `, keeps ${out.keep.length}` : ''}, next ${state().nextWakeAt}`);
     } catch (error) {
       log.error?.(`[round] ${kind} failed: ${error.message}`);
       const patch = { lastError: { at: now.toISOString(), kind, message: error.message.slice(0, 500) } };
