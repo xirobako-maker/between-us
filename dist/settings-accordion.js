@@ -3,7 +3,7 @@
   const KEY = 'between-settings-open';
   const sections = [...document.querySelectorAll('#settings-view .settings-section')];
   if (!sections.length) return;
-  const hints = ['文字 · 气泡 · 行距 · 过渡', '称呼头像 · 发送键 · 草稿', '模型 · 共同记忆', '备份 · 导入 · 整理'];
+  const hints = ['文字 · 气泡 · 行距 · 过渡', '称呼头像 · 发送键 · 草稿', '模型 · 记忆 · 世界', '备份 · 导入 · 整理'];
   let open;
   try { open = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
   if (!Array.isArray(open)) open = sections.map((_, i) => i === 0);

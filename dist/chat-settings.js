@@ -1,5 +1,5 @@
 // Local conversation and settings. No model endpoint, network calls, or simulated AI delivery.
-const CHAT_DEFAULTS={fontSize:16,typeScale:1,density:'standard',lineHeight:1.7,showTime:true,sendKey:'newline',autoScroll:true,saveDraft:true,motion:true,guides:true,partnerName:'L.',selfName:'我'};
+const CHAT_DEFAULTS={fontSize:16,typeScale:1,density:'standard',lineHeight:1.7,showTime:true,sendKey:'newline',autoScroll:true,saveDraft:true,motion:true,guides:true,partnerName:'リュウジ',selfName:'我'};
 function cleanPrefs(raw={}){
  const p={...CHAT_DEFAULTS};
  for(const key of ['motion','guides','showTime','autoScroll','saveDraft'])if(typeof raw[key]==='boolean')p[key]=raw[key];
@@ -16,11 +16,11 @@ prefs=cleanPrefs(prefs);
 entries=entries.filter(e=>e&&typeof e.text==='string'&&!Number.isNaN(Date.parse(e.date))).map(e=>({id:String(e.id||crypto.randomUUID()),date:new Date(e.date).toISOString(),text:e.text.slice(0,3000),role:e.role==='assistant'?'assistant':'user',edited:e.edited===true}));
 let demoMode=entries.length===0,editingId=null,priorDraft='',undoSnapshot=null,confirmResolve=null;
 const demoMessages=[
- {id:'demo-1',role:'assistant',text:'今天有没有好好吃饭？',date:'2026-10-22T20:14:00+08:00'},
- {id:'demo-2',role:'assistant',text:'我想听你说。',date:'2026-10-22T20:14:30+08:00'},
- {id:'demo-3',role:'user',text:'有呀。回来的路上，\n突然很想你。',date:'2026-10-22T20:18:00+08:00'},
- {id:'demo-4',role:'assistant',text:'那就再陪我待一会儿。\n不用急着说什么。',date:'2026-10-22T20:21:00+08:00'},
- {id:'demo-5',role:'user',text:'好。\n就这样待着也很好。',date:'2026-10-22T20:27:00+08:00'}
+ {id:'demo-1',role:'assistant',text:'研究室を出た。',date:'2026-10-22T20:14:00+09:00'},
+ {id:'demo-2',role:'user',text:'おつかれさま。ごはんは？',date:'2026-10-22T20:16:00+09:00'},
+ {id:'demo-3',role:'assistant',text:'まだ。帰りに何か買う。',date:'2026-10-22T20:17:00+09:00'},
+ {id:'demo-4',role:'user',text:'ちゃんと食べてね。',date:'2026-10-22T20:18:00+09:00'},
+ {id:'demo-5',role:'assistant',text:'ああ。着いたら連絡する。',date:'2026-10-22T20:19:00+09:00'}
 ];
 function writeEntries(next){try{localStorage.setItem('between-entries',JSON.stringify(next));entries=next;updateStorageInfo();return true;}catch{toast('保存失败，原记录未改变。请先导出备份。');return false;}}
 function updateStorageInfo(){let bytes=0;try{bytes=new Blob([JSON.stringify(entries),JSON.stringify(prefs),localStorage.getItem('between-draft')||'']).size;}catch{}$('#record-count').textContent=`${entries.length} 条记录`;$('#storage-size').textContent=`文字与设置 ${(bytes/1024).toFixed(1)} KB`;}
@@ -83,7 +83,7 @@ function rememberUndo(previous){undoSnapshot=previous;$('#undo-action').hidden=f
 $('#undo-action').addEventListener('click',()=>{if(undoSnapshot&&writeEntries(undoSnapshot)){undoSnapshot=null;$('#undo-action').hidden=true;demoMode=false;renderEntries();toast('已恢复记录。');}});
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 function fileStamp(){return new Date().toISOString().slice(0,10);}
-$('#export-json').addEventListener('click',()=>{let draft='';try{draft=prefs.saveDraft?(localStorage.getItem('between-draft')||''):'';}catch{}download(`between-us-${fileStamp()}.json`,JSON.stringify({format:'between-us',version:1,exportedAt:new Date().toISOString(),messages:entries,settings:prefs,draft,features:window.betweenFeatures?.exportData()},null,2),'application/json');$('#backup-status').textContent='已生成文字备份：对话、记忆、信件与设置。不含照片、音频和上传素材。';});
+$('#export-json').addEventListener('click',()=>{let draft='';try{draft=prefs.saveDraft?(localStorage.getItem('between-draft')||''):'';}catch{}download(`between-us-${fileStamp()}.json`,JSON.stringify({format:'between-us',version:1,exportedAt:new Date().toISOString(),messages:entries,settings:prefs,draft,features:window.betweenFeatures?.exportData()},null,2),'application/json');$('#backup-status').textContent='已生成文字备份：对话、记忆、信件、在场记录、文字照片与设置。不含上传的图片、音频和素材。';});
 $('#export-text').addEventListener('click',()=>{const content=entries.map(e=>`${e.role==='user'?'YOU':'BETWEEN'} · ${formatTime(e.date)}\n${e.text}`).join('\n\n—\n\n');download(`between-us-${fileStamp()}.txt`,content||'暂无对话记录。','text/plain;charset=utf-8');$('#backup-status').textContent='已生成对话文字下载。';});
 function validateBackup(raw){
  if(!raw||raw.format!=='between-us'||raw.version!==1||!Array.isArray(raw.messages)||raw.messages.length>10000)throw new Error('不是有效的 BETWEEN US 备份。');

@@ -1,0 +1,32 @@
+/* Photos in words (room 03): his kept scenes as paper prints, and a reader for one at a time. */
+.word-toolbar{display:flex;justify-content:space-between;gap:12px;margin:8px 0 14px;padding-bottom:8px;border-bottom:.7px solid var(--ink);font-size:max(8px, round(nearest, calc((9px) * var(--type-scale, 1)), 4px));letter-spacing:.08em;color:var(--frame)}
+.word-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}
+.word-grid>.feature-empty{grid-column:1/-1}
+.word-print{display:flex;flex-direction:column;gap:7px;text-align:left;min-width:0;color:inherit}
+.word-print-paper{position:relative;display:flex;flex-direction:column;aspect-ratio:4/5;padding:12px 11px;background:#f7f7f4;border:.6px solid var(--frame);box-shadow:2px 3px 0 #e2e3df;overflow:hidden;transition:transform .25s var(--ease)}
+.word-print:hover .word-print-paper{transform:translateY(-2px)}
+.word-print:focus-visible .word-print-paper{outline:1px solid var(--blue);outline-offset:2px}
+.word-print.is-there .word-print-paper:before{content:'';position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:var(--blue)}
+.word-print-side{font-size:max(8px, round(nearest, calc((9px) * var(--type-scale, 1)), 4px));letter-spacing:.1em;color:var(--frame)}
+.word-print.is-there .word-print-side{color:var(--blue)}
+.word-print-text{margin-top:8px;font-size:max(8px, round(nearest, calc((12px) * var(--type-scale, 1)), 4px));line-height:1.75;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:7;overflow:hidden;overflow-wrap:anywhere}
+.word-print-caption{display:flex;justify-content:space-between;gap:8px;font-size:max(8px, round(nearest, calc((9px) * var(--type-scale, 1)), 4px));color:#6a7861}
+.word-print-place{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.word-print-caption time{flex:none}
+
+.word-photo-dialog{width:min(400px,calc(100% - 24px));padding:16px 16px 14px}
+.word-photo-top{display:flex;justify-content:space-between;align-items:center;font-size:max(8px, round(nearest, calc((10px) * var(--type-scale, 1)), 4px));letter-spacing:.08em;color:var(--frame);margin-bottom:12px}
+.word-photo-close{padding:8px;min-height:40px;font-size:max(8px, round(nearest, calc((12px) * var(--type-scale, 1)), 4px))}
+.word-photo-paper{position:relative;margin:0;padding:18px 18px 14px;background:#f7f7f4;border:.6px solid var(--frame);box-shadow:3px 4px 0 #e2e3df}
+.word-photo-paper.is-there:before{content:'';position:absolute;left:-2px;top:-2px;width:5px;height:5px;border-radius:50%;background:var(--blue)}
+.word-photo-side{display:flex;gap:8px;align-items:baseline}
+.word-photo-side b{font-weight:400;font-size:max(8px, round(nearest, calc((12px) * var(--type-scale, 1)), 4px))}
+.word-photo-paper.is-there .word-photo-side b{color:var(--blue)}
+.word-photo-side span{font-size:max(8px, round(nearest, calc((8px) * var(--type-scale, 1)), 4px));letter-spacing:.12em;color:var(--frame)}
+.word-photo-text{margin-top:14px;font-size:max(8px, round(nearest, calc((15px) * var(--type-scale, 1)), 4px));line-height:2;white-space:pre-wrap;overflow-wrap:anywhere}
+.word-photo-caption{display:flex;justify-content:space-between;gap:10px;margin-top:16px;padding-top:9px;border-top:.5px solid var(--guide);font-size:max(8px, round(nearest, calc((10px) * var(--type-scale, 1)), 4px));color:#6a7861}
+.word-photo-place{min-width:0;overflow-wrap:anywhere}
+.word-photo-caption time{flex:none}
+.word-photo-nav{display:flex;justify-content:space-between;margin-top:12px}
+.word-photo-nav button{min-height:40px;padding:8px 4px;font-size:max(8px, round(nearest, calc((12px) * var(--type-scale, 1)), 4px))}
+.word-photo-nav button:disabled{opacity:.35}
