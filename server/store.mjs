@@ -14,6 +14,7 @@ const DEFAULTS = {
   mails: [], // {id, from:'her'|'him'|name, to:'her'|'him'|name, subject, text, date, sentAt, readAt, replyTo}
   scheduled: [], // what the world set for later: {id, at, who, place, text, toHim, status:'pending'|'woke'|'done'}
   ledger: [], // what the world settled: {at, who, topic, fact}
+  meetings: [], // 「相见」: invitations and meetings, with what was said and done (meetings.mjs)
   state: {
     himConversation: null,
     worldConversation: null,

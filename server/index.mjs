@@ -40,6 +40,18 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
     if (message.role !== 'assistant' || Date.now() < herLookingUntil) return;
     push.send({ body: message.text, tag: `msg-${message.id}`, url: '/#talk', timestamp: Date.parse(message.date) || Date.now() }).catch(() => {});
   });
+  // 「相见」: his invitation and his answer to hers are pushed always; what he says in a meeting only while she is not looking.
+  const pushedMeeting = new Map(engine.meetingsForHer().map(m => [m.id, { status: m.status, entries: m.entries.length }]));
+  engine.events.on('meeting', m => {
+    const seen = pushedMeeting.get(m.id) || { status: null, entries: 0 };
+    const hisNew = m.entries.slice(seen.entries).filter(e => e.who === 'him');
+    pushedMeeting.set(m.id, { status: m.status, entries: m.entries.length });
+    let body = '';
+    if (seen.status === null && m.from === 'him' && m.status === 'invited') body = `相见的邀请 · ${m.place}\n${m.words}`;
+    else if (m.from === 'her' && seen.status === 'invited' && m.status !== 'invited' && m.reply) body = `${m.reply.text || (m.status === 'declined' ? '这次不行。' : '好。')}`;
+    else if (hisNew.length && Date.now() >= herLookingUntil) body = hisNew.flatMap(e => e.lines.filter(l => l.kind === 'say').map(l => `「${l.text}」`)).join(' ').slice(0, 160);
+    if (body) push.send({ body, tag: `meet-${m.id}`, url: '/#meet', timestamp: Date.now() }).catch(() => {});
+  });
   // Mail to her is pushed whether or not her page is open: it lands in the mailbox, not in the chat.
   engine.events.on('mail', mail => {
     if (mail.to !== 'her') return;
@@ -70,7 +82,7 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
     const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of clients) res.write(chunk);
   };
-  for (const event of ['message', 'presence', 'word-photo', 'round', 'mail', 'world']) engine.events.on(event, data => broadcast(event, data));
+  for (const event of ['message', 'presence', 'word-photo', 'round', 'mail', 'world', 'meeting']) engine.events.on(event, data => broadcast(event, data));
   const ping = setInterval(() => broadcast('ping', Date.now()), 25_000);
   ping.unref();
 
@@ -111,6 +123,8 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
         wordPhotos: store.get('wordPhotos').filter(p => !p.hidden),
         mails: engine.mailsForHer(),
         world: engine.worldForHer(),
+        meetings: engine.meetingsForHer(),
+        link: engine.link,
         running: engine.running,
         nextWakeAt: config.heartbeat ? s.nextWakeAt : null,
         lastError: s.lastError,
@@ -125,6 +139,18 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
       const body = await readBody(req).catch(() => ({}));
       try { return send(res, 200, { mail: engine.addUserMail(body) }); }
       catch (error) { return send(res, 400, { error: error.message }); }
+    }
+    if (req.method === 'POST' && url.pathname.startsWith('/api/meetings')) {
+      const body = await readBody(req).catch(() => ({}));
+      const action = url.pathname.slice('/api/meetings'.length);
+      try {
+        if (action === '') return send(res, 200, { meeting: engine.inviteHim(body) });
+        if (action === '/answer') return send(res, 200, { meeting: engine.answerInvitation(String(body.id || ''), body) });
+        if (action === '/arrive') return send(res, 200, { meeting: engine.arrive(String(body.id || '')) });
+        if (action === '/say') return send(res, 200, { entry: engine.meetingSay(String(body.id || ''), body.text, body.clientId) });
+        if (action === '/leave') return send(res, 200, { meeting: engine.leaveMeeting(String(body.id || '')) });
+        if (action === '/withdraw') return send(res, 200, { meeting: engine.withdrawInvitation(String(body.id || '')) });
+      } catch (error) { return send(res, 400, { error: error.message }); }
     }
     if (route === 'POST /api/mail/read') {
       const body = await readBody(req).catch(() => ({}));

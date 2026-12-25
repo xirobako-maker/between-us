@@ -12,8 +12,27 @@ export function createFakeRuntime({ script, delayMs = 0 } = {}) {
       if (delayMs) await new Promise(r => setTimeout(r, delayMs));
       if (script) return script(request, n);
       const isWorld = request.workspace.endsWith('world');
+      if (request.workspace.endsWith('narrator')) {
+        const spoken = (request.prompt.match(/^\d+「/gm) || []).length;
+        const parts = [{ kind: 'narration', text: `（测试旁白 ${n}）` }];
+        for (let k = 1; k <= spoken; k++) parts.push({ kind: 'line', n: k });
+        return { conversationId: request.conversationId || `fake-narrator-${n}`, structured: { parts } };
+      }
       const conversationId = request.conversationId || `fake-${isWorld ? 'world' : 'him'}-${n}`;
       if (isWorld) return { conversationId, structured: { happening: '' } };
+      // 「相见」: an invitation is taken up at once; in a meeting he says a line and does something.
+      const meeting = request.prompt.includes('【相見】') || request.prompt.includes('【相見の誘い】');
+      if (meeting) {
+        return {
+          conversationId,
+          structured: {
+            messages: [],
+            status: { side: 'here', place: 'テストの場所', doing: `彼女と会っている ${n}`, until: '23:59', phone: 'away' },
+            ...(request.prompt.includes('【相見の誘い】') ? { invitation_reply: { accept: true, words: '（テスト：いいよ）' } } : {}),
+            meeting: { lines: [{ kind: 'do', text: `（テストの動作 ${n}）` }, { kind: 'say', text: `（テストの台詞 ${n}）` }], end: false },
+          },
+        };
+      }
       const hasMessage = request.prompt.includes('【彼女から】\n');
       if (hasMessage) {
         return { conversationId, structured: { messages: [`（テスト応答 ${n}）`], status: { side: 'here', place: 'テストの場所', doing: `テスト ${n}`, until: '23:59' } } };

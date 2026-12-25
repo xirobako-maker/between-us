@@ -5,12 +5,16 @@
 //   heartbeat — the time he gave in `status.until` has come, or something the world set for later comes to him,
 //               or he has just said something out loud to someone there: the world takes a step first, then he does.
 //   world     — she wrote a mail to someone here: the world takes a step; he follows only if it reached him.
+//   meet      — she is with him (「相见」, meetings.mjs): she wrote in the meeting, it has just begun, or it has just
+//               ended without him. Her phone rules don't apply: she is in front of him. The world steps first only
+//               when its last step is a while ago; a narrator puts his stretch into short Chinese afterwards.
 // One turn at a time. Whatever arrives during a turn waits for the next one.
 import { EventEmitter } from 'node:events';
 import { newId } from './store.mjs';
 import { himTurn, worldTurn, recapBlock, worldRecordLine, mailLine } from './prompts.mjs';
 import { clampImportance, entryId as entryKey } from './world-memory.mjs';
 import { nextTime, lastTime, validZone, stamp, clock } from './time.mjs';
+import { OPEN, cleanMeetingOutput, cleanNarration, himMeetingBlock, worldMeetingBlock, meetingRecap, narratorTurn, meetingForHer } from './meetings.mjs';
 
 const MIN = 60_000;
 const RECAP_MESSAGES = 40, RECAP_CHARS = 8000;
@@ -50,7 +54,7 @@ export function cleanHimOutput(raw) {
   const send = toWhom(raw.send).filter(x => !/^(彼女|あなた|君|her)$/i.test(x.to));
   const m = raw.mail && typeof raw.mail === 'object' ? raw.mail : null;
   const mail = m && clip(m.text, 8000) ? { subject: clip(m.subject, 120), text: clip(m.text, 8000) } : null;
-  return { messages, status, wordPhoto, keep, say, send, mail };
+  return { messages, status, wordPhoto, keep, say, send, mail, ...cleanMeetingOutput(raw) };
 }
 
 // How long the people there carry it (1–10), when the world gave it.
@@ -90,7 +94,8 @@ export function wakeFromUntil(until, now = new Date(), tz) {
 
 export function createEngine({ config, store, runtime, workspaces, memory = null, worldMemory = null, log = console, delay = ms => new Promise(r => setTimeout(r, ms)) }) {
   const events = new EventEmitter();
-  let running = false, stopped = false, replyTimer = null, wakeTimer = null, retryTimer = null, talkTimer = null, mailTimer = null, ticker = null, retried = false;
+  let running = false, stopped = false, replyTimer = null, wakeTimer = null, retryTimer = null, talkTimer = null, mailTimer = null, meetTimer = null, ticker = null, retried = false;
+  let narrating = Promise.resolve();
   const queue = new Set();
   // World lines as the world turn shows them; the memory uses the same.
   const memoryLines = () => { const tz = zone(); return { recordLine: w => worldRecordLine(w, tz), mailLine: m => mailLine(m, tz) }; };
@@ -112,7 +117,8 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
 
   const state = () => store.get('state');
   // What she sees of the world: what reached him, what he said and sent, never what happened out of his sight.
-  const seenByHim = w => w.kind !== 'offstage';
+  // His words to her in a meeting and her own lines there are on the meeting page, not here.
+  const seenByHim = w => w.kind !== 'offstage' && w.kind !== 'her' && !w.meeting;
   const forHer = w => ({ id: w.id || `${w.at}|${w.kind}|${w.who || w.to || w.from || ''}`, at: w.at, kind: w.kind, ...(w.who ? { who: w.who } : {}), ...(w.to ? { to: w.to } : {}), ...(w.from ? { from: w.from } : {}), text: w.text, ...(w.toHim ? { toHim: true } : {}) });
   const setState = patch => store.update('state', s => ({ ...s, ...patch }));
   // Her clock: the zone her phone last reported, else the configured one.
@@ -126,7 +132,26 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     const since = state().seenMailUntil;
     return store.get('mails').filter(m => m.from === 'her' && m.to === 'him' && (!since || m.date > since));
   };
-  const waitingForHim = () => unseen().length + unseenMails().length;
+  // 「相见」. A new invitation of hers and her answers to his come through the app like a message; a meeting
+  // that begins, what she writes in it and its end without him come to him at once (she is there).
+  const meetings = () => store.get('meetings');
+  const activeMeeting = () => meetings().find(m => m.status === 'on') || null;
+  const openInvitation = () => meetings().find(m => OPEN.has(m.status)) || null;
+  const invitationForHim = () => meetings().find(m => m.from === 'her' && m.status === 'invited') || null;
+  const updateMeeting = (id, fn) => {
+    let before = null, after = null;
+    store.update('meetings', list => list.map(m => (m.id === id ? (before = m, after = fn(m)) : m)));
+    if (after && after !== before) events.emit('meeting', meetingForHer(after));
+    return after;
+  };
+  // What came of an invitation since he was last told, through the app (waits like a message).
+  const appNews = () => meetings().filter(m => m.himKnows && m.himKnows !== m.status
+    && ((m.from === 'him' && ['set', 'declined'].includes(m.status)) || (m.status === 'withdrawn' && OPEN.has(m.himKnows))));
+  // A meeting that ended without him (she left, went quiet, or never came): he is told at once.
+  const endedNews = () => meetings().filter(m => m.status === 'ended' && m.himKnows && m.himKnows !== 'ended');
+  const herNewLines = m => (m?.entries || []).filter(e => e.who === 'her' && (!m.himSeenUntil || e.at > m.himSeenUntil));
+  const meetPending = () => Boolean(activeMeeting() && (activeMeeting().himKnows !== 'on' || herNewLines(activeMeeting()).length)) || endedNews().length > 0;
+  const waitingForHim = () => unseen().length + unseenMails().length + (invitationForHim() && !invitationForHim().himKnows ? 1 : 0) + appNews().length;
   // Someone here she has mail from: only they can be written back to.
   const senders = () => new Set(store.get('mails').filter(m => m.to === 'her' && m.sentAt && m.from !== 'him').map(m => m.from));
 
@@ -148,8 +173,11 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     const statuses = store.get('presence').slice(-6);
     const world = store.get('worldLog').filter(w => w.deliveredAt && (!w.kind || w.kind === 'around')).slice(-6);
     const photos = store.get('wordPhotos').slice(-3);
-    if (!messages.length && !statuses.length && !world.length && !photos.length) return '';
-    return recapBlock({ now, tz: zone(), messages, statuses, world, photos });
+    // A meeting that is on, or ended in the last six hours, carries over whole (what he said and did, what she wrote).
+    const recent = meetings().filter(m => m.startedAt && (m.status === 'on' || (m.status === 'ended' && now - new Date(m.endedAt) < 6 * 60 * MIN))).slice(-1);
+    const met = recent.map(m => meetingRecap(m, zone()));
+    if (!messages.length && !statuses.length && !world.length && !photos.length && !met.length) return '';
+    return recapBlock({ now, tz: zone(), messages, statuses, world, photos, meetings: met });
   }
 
   function scheduleReply(ms = config.replyDebounceMs) {
@@ -182,7 +210,8 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
   function scheduleWake() {
     clearTimeout(wakeTimer);
     const at = state().nextWakeAt;
-    if (stopped || !config.heartbeat || !at) return;
+    // While she is with him his own time does not move him on; things set for later still come (tick).
+    if (stopped || !config.heartbeat || !at || activeMeeting()) return;
     const ms = Math.max(1000, new Date(at) - Date.now());
     wakeTimer = setTimeout(() => enqueue('heartbeat'), Math.min(ms, 2 ** 31 - 1));
   }
@@ -196,18 +225,39 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     running = true;
     try {
       while (queue.size) {
-        const kind = queue.has('heartbeat') ? 'heartbeat' : queue.has('reply') ? 'reply' : 'world';
+        const kind = ['heartbeat', 'meet', 'reply', 'world'].find(k => queue.has(k));
         queue.delete(kind);
-        if (kind === 'heartbeat') { queue.delete('reply'); queue.delete('world'); } // all of it rides along with the heartbeat
+        if (kind === 'heartbeat') { queue.delete('reply'); queue.delete('world'); queue.delete('meet'); } // all of it rides along with the heartbeat
+        if (kind === 'meet') queue.delete('reply'); // her messages ride along too
         if (kind === 'reply' && (!waitingForHim() || holding())) continue;
+        if (kind === 'meet' && !meetPending()) continue;
         await round(kind);
       }
     } finally {
       running = false;
-      events.emit('round', { running: false, error: state().lastError });
+      events.emit('round', { running: false, error: state().lastError, link: link() });
       if (waitingForHim() && !holding()) scheduleReply(1500);
+      if (meetPending()) scheduleMeet(1500);
       scheduleWake();
     }
+  }
+
+  // A meeting that begins or ends comes to him within a second (sooner in tests).
+  const soonMs = () => Math.min(1000, config.replyDebounceMs);
+  // She writes in the meeting: like her messages, wait while she types, but not for long.
+  function scheduleMeet(ms = config.replyDebounceMs) {
+    if (stopped) return;
+    clearTimeout(meetTimer);
+    meetTimer = setTimeout(meetDue, ms);
+  }
+  function meetDue() {
+    const m = activeMeeting(), first = herNewLines(m)[0];
+    const quietFor = Date.now() - lastTypingAt, waited = first ? Date.now() - new Date(first.at).getTime() : 0;
+    if (first && quietFor < config.typingHoldMs && waited < config.replyMaxHoldMs) {
+      meetTimer = setTimeout(meetDue, config.typingHoldMs - quietFor);
+      return;
+    }
+    enqueue('meet');
   }
 
   // Mail to her that the world set for a later time, and people the world set to come to him: checked on a tick.
@@ -219,6 +269,12 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       const ids = new Set(due.map(m => m.id)), sentAt = new Date().toISOString();
       store.update('mails', list => list.map(m => (ids.has(m.id) ? { ...m, sentAt } : m)));
       for (const m of due) events.emit('mail', { ...m, sentAt });
+    }
+    // A meeting she has not come to two hours after its time, or one she has written nothing in for a while, ends.
+    for (const m of meetings()) {
+      if (m.status === 'set' && now - new Date(m.at) > 2 * 60 * MIN) endMeeting(m.id, 'absent');
+      const last = m.status === 'on' && [m.startedAt, ...(m.entries || []).filter(e => e.who === 'her').map(e => e.at)].sort().at(-1);
+      if (last && now - new Date(last) > config.meetIdleMs) endMeeting(m.id, 'idle');
     }
     const coming = store.get('scheduled').filter(l => l.status === 'pending' && l.toHim && new Date(l.at) <= now);
     if (coming.length && config.heartbeat) {
@@ -236,7 +292,11 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     const fresh = w => !since || w.at >= since;
     const said = worldLog.filter(w => w.kind === 'said' && fresh(w));
     const sent = worldLog.filter(w => w.kind === 'sent' && fresh(w));
-    const record = worldLog.filter(w => !((w.kind === 'said' || w.kind === 'sent') && fresh(w))).slice(-WORLD_RECORD);
+    // While she is with him, what she wrote there since the world's last step is shown with the meeting.
+    const meeting = activeMeeting();
+    const herThere = meeting ? worldLog.filter(w => w.kind === 'her' && w.meeting === meeting.id && fresh(w)) : [];
+    const shownFresh = w => ((w.kind === 'said' || w.kind === 'sent') && fresh(w)) || herThere.includes(w);
+    const record = worldLog.filter(w => !shownFresh(w)).slice(-WORLD_RECORD);
     const mails = store.get('mails').filter(m => (m.from === 'her' && m.to !== 'him') || (m.to === 'her' && m.from !== 'him' && m.sentAt)).slice(-MAILS_SHOWN);
     const scheduled = store.get('scheduled').filter(l => l.status !== 'done');
     const dueLater = scheduled.filter(l => new Date(l.at) <= now), aheadLater = scheduled.filter(l => new Date(l.at) > now);
@@ -252,6 +312,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       said, sent, mails, dueLater, aheadLater,
       ledger: currentLedger(store.get('ledger')).slice(-LEDGER_SHOWN),
       link: link(), recentWorld: record, remembered,
+      meeting: worldMeetingBlock({ tz: zone(), meeting, herLines: herThere.map(w => ({ at: w.at, text: w.text })) }),
     });
     const renew = renewing('world');
     if (renew) log.info?.(`[round] new conversation for the world (context ${s.worldContext}, failures ${s.worldFailures}, scripts or notes ${s.worldPrompt === workspaces.worldPrompt ? 'unchanged' : 'changed'})`);
@@ -277,6 +338,13 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     if (out.link && out.link !== link()) {
       setState({ link: out.link });
       log.info?.(`[round] his phone now reaches ${{ open: 'everyone', cut: 'nothing', her: 'only her' }[out.link]}`);
+      // Taken across: a meeting that is on ends there, an invitation still open lapses. He knows why.
+      if (out.link !== 'open') {
+        for (const m of meetings()) {
+          if (m.status === 'on') endMeeting(m.id, 'world', { himKnows: 'ended' });
+          else if (OPEN.has(m.status)) updateMeeting(m.id, x => ({ ...x, status: 'lapsed', himKnows: 'lapsed' }));
+        }
+      }
     }
     const phone = link();
     const entries = [
@@ -310,7 +378,8 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     let stage = 'world';
     try {
       const awayAtStart = away();
-      if (kind === 'heartbeat' || kind === 'world') {
+      const worldStale = !state().worldAt || now - new Date(state().worldAt) > config.meetWorldEveryMs;
+      if (kind === 'heartbeat' || kind === 'world' || (kind === 'meet' && activeMeeting() && worldStale)) {
         const out = await worldStep(now);
         // Someone here speaking to him, or a message on a phone he can look at, is his turn now; anything else waits for his next one.
         const reached = out.around.some(a => a.toHim) || (out.toHim.length && link() === 'open' && !away());
@@ -343,12 +412,22 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         const surfaced = conversationId ? '' : await memory.surface();
         memories = [surfaced, recalled].filter(Boolean).join('\n\n');
       }
+      // 「相见」: an invitation of hers (through the app, so not while his phone is away), what came of invitations,
+      // and the meeting itself with what she wrote since his last stretch. Remembered as shown, so that what
+      // changes during his turn is told next time.
+      const shownInvite = phone === 'cut' || awayAtStart ? null : invitationForHim();
+      const news = [...(phone === 'cut' || awayAtStart ? [] : appNews()), ...endedNews()];
+      const meetingNow = activeMeeting();
+      const herLines = herNewLines(meetingNow);
+      const opening = Boolean(meetingNow && meetingNow.himKnows !== 'on');
+      const shown = [...(shownInvite ? [[shownInvite.id, shownInvite.status]] : []), ...news.map(m => [m.id, m.status]), ...(meetingNow ? [[meetingNow.id, 'on']] : [])];
+      const meetingText = himMeetingBlock({ now, tz, invite: shownInvite, invitePending: Boolean(shownInvite?.himKnows), news, meeting: meetingNow, herLines, opening });
       const prompt = himTurn({
         now, tz, lastRoundAt: state().lastRoundAt, newMessages, herMails,
         happening, received, phoneNote: PHONE_NOTE[phone] || '',
         lastStatus: store.get('presence').at(-1),
         recap: conversationId ? '' : recap(now),
-        memories,
+        memories, meeting: meetingText,
       });
       const result = await runtime.run({
         workspace: workspaces.him, agent: workspaces.himAgent, prompt, conversationId,
@@ -374,6 +453,8 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         nextWakeAt: wakeFromUntil(out.status?.until, now, tz).toISOString(),
         talkChain,
       });
+      for (const [id, status] of shown) updateMeeting(id, m => ({ ...m, himKnows: status, ...(status === 'on' ? { himSeenUntil: herLines.at(-1)?.at || m.himSeenUntil || null } : {}) }));
+      const meetingNote = applyMeeting(out, { now, tz, shownInvite, phone, around: meetingNow ? pendingAround.map(w => `${clock(new Date(w.at), tz)} ${w.text}`) : [], herLines, first: opening });
       const given = new Set([...pendingAround, ...pendingPhone].map(w => `${w.kind}\0${w.at}\0${w.text}`));
       if (given.size) store.update('worldLog', list => list.map(w => (!w.deliveredAt && given.has(`${w.kind}\0${w.at}\0${w.text}`) ? { ...w, deliveredAt: now.toISOString() } : w)));
       const said = out.say.map(x => ({ at: now.toISOString(), kind: 'said', to: x.to, text: x.text, deliveredAt: now.toISOString() }));
@@ -413,7 +494,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       retried = false;
       const extras = [
         out.mail && !hidden ? 'a mail' : '', out.say.length ? `says ${out.say.length}` : '', sent.length ? `sends ${sent.length}` : '',
-        dropped ? `${dropped} not delivered (phone reaches nothing)` : '', out.keep.length ? `keeps ${out.keep.length}` : '',
+        dropped ? `${dropped} not delivered (phone reaches nothing)` : '', out.keep.length ? `keeps ${out.keep.length}` : '', meetingNote,
       ].filter(Boolean);
       log.info?.(`[round] ${kind}: ${hidden ? 0 : out.messages.length} message(s)${extras.length ? `, ${extras.join(', ')}` : ''}, next ${state().nextWakeAt}`);
     } catch (error) {
@@ -428,6 +509,77 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         if (!stopped) retryTimer = setTimeout(() => enqueue('reply'), MIN);
       }
     }
+  }
+
+  // What he wrote about meeting, put where it belongs. Returns a few words for the log.
+  function applyMeeting(out, { now, tz, shownInvite, phone, around, herLines, first }) {
+    const iso = now.toISOString(), notes = [];
+    if (shownInvite && out.invitationReply) {
+      const { accept, words } = out.invitationReply;
+      const soon = new Date(shownInvite.at) - now < 5 * MIN;
+      const status = !accept ? 'declined' : soon ? 'on' : 'set';
+      updateMeeting(shownInvite.id, m => (m.status !== 'invited' ? m : {
+        ...m, status, himKnows: status, reply: { text: words, at: iso },
+        ...(status === 'on' ? { startedAt: iso, himSeenUntil: iso } : {}),
+      }));
+      notes.push(`invitation ${status === 'declined' ? 'declined' : status === 'on' ? 'accepted, meeting now' : 'accepted for later'}`);
+    }
+    const meeting = activeMeeting();
+    const lines = out.meeting?.lines || [];
+    if (meeting && lines.length) {
+      const entry = { id: newId(), at: iso, who: 'him', lines, around, narrating: true };
+      const opening = first || !meeting.entries.some(e => e.who === 'him');
+      updateMeeting(meeting.id, m => ({ ...m, entries: [...m.entries, entry] }));
+      // The people there hear what he says to her.
+      appendWorld(lines.filter(l => l.kind === 'say').map(l => ({ at: iso, kind: 'said', to: '彼女', text: l.text, meeting: meeting.id, deliveredAt: iso })));
+      narrate(meeting.id, entry.id, { tz, herLines, first: opening });
+      notes.push(`meeting ${lines.length} line(s)`);
+    } else if (lines.length) notes.push('meeting lines dropped (no meeting on)');
+    if (meeting && out.meeting?.end) { endMeeting(meeting.id, 'him', { himKnows: 'ended' }); notes.push('he ends the meeting'); }
+    if (out.inviteHer) {
+      if (openInvitation() || activeMeeting() || phone !== 'open') notes.push('invitation dropped (one is open, a meeting is on, or he is across)');
+      else {
+        const at = out.inviteHer.time ? nextTime(out.inviteHer.time, now, tz) : now;
+        const m = { id: newId(), from: 'him', status: 'invited', himKnows: 'invited', place: out.inviteHer.place, scene: out.inviteHer.scene, words: out.inviteHer.words, at: (at || now).toISOString(), createdAt: iso, entries: [] };
+        store.update('meetings', list => [...list, m].slice(-200));
+        events.emit('meeting', meetingForHer(m));
+        notes.push('invites her');
+      }
+    }
+    return notes.join(', ');
+  }
+
+  function endMeeting(id, by, extra = {}) {
+    const at = new Date().toISOString();
+    const m = updateMeeting(id, x => (x.status === 'on' || x.status === 'set' ? { ...x, status: 'ended', endedAt: at, endedBy: by, ...extra } : x));
+    if (!m || m.endedAt !== at) return;
+    log.info?.(`[round] meeting at ${m.place} ended (${by})`);
+    // A meeting that ended without him reaches him now; his own time moves him on again.
+    if (m.himKnows && m.himKnows !== 'ended') scheduleMeet(soonMs());
+    scheduleWake();
+  }
+
+  // The narrator, one stretch at a time and in order, beside the rounds: her page shows his lines as soon as
+  // they are there and the narration when it comes. If it fails, his lines and what he did stay as they are.
+  function narrate(meetingId, entryId, { tz, herLines, first }) {
+    narrating = narrating.then(async () => {
+      const m = meetings().find(x => x.id === meetingId), e = m?.entries.find(x => x.id === entryId);
+      if (!e) return;
+      let parts = null, conversation = m.narratorConversation || null;
+      try {
+        const result = await runtime.run({
+          workspace: workspaces.narrator, agent: workspaces.narratorAgent, conversationId: conversation,
+          prompt: narratorTurn({ now: new Date(e.at), tz, meeting: m, herLines, around: e.around || [], lines: e.lines, first }),
+          schemaFile: workspaces.narratorSchema, settingsFile: workspaces.settingsFile, model: config.modelNarrator,
+        });
+        parts = cleanNarration(result.structured, e.lines.filter(l => l.kind === 'say').length);
+        conversation = result.conversationId || conversation;
+      } catch (error) {
+        log.warn?.(`[meeting] narration left out: ${error.message}`);
+      }
+      updateMeeting(meetingId, x => ({ ...x, narratorConversation: conversation, entries: x.entries.map(y => (y.id === entryId ? { ...y, narrating: false, ...(parts ? { parts } : {}) } : y)) }));
+    }).catch(() => {});
+    return narrating;
   }
 
   function applyStatus(status, hidden = false) {
@@ -451,6 +603,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     start() {
       stopped = false;
       if (waitingForHim() && !holding()) scheduleReply(2000);
+      if (meetPending()) scheduleMeet(2000);
       if (config.heartbeat && !state().nextWakeAt) setState({ nextWakeAt: new Date(Date.now() + 5000).toISOString() });
       scheduleWake();
       worldMemory?.embedSoon(memoryLines(), 5000);
@@ -461,7 +614,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     },
     stop() {
       stopped = true;
-      for (const t of [replyTimer, wakeTimer, retryTimer, talkTimer, mailTimer]) clearTimeout(t);
+      for (const t of [replyTimer, wakeTimer, retryTimer, talkTimer, mailTimer, meetTimer]) clearTimeout(t);
       clearInterval(ticker);
     },
     addUserMessage(text, clientId) {
@@ -507,6 +660,74 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     mailsForHer() {
       return store.get('mails').filter(m => (m.to === 'her' && m.sentAt) || m.from === 'her');
     },
+    // 「相见」 from her side.
+    meetingsForHer() {
+      return meetings().slice(-60).map(meetingForHer);
+    },
+    // Her invitation: where, what they would do there, her words, and when (now, or a time within two days).
+    inviteHim({ place, scene, words, at } = {}) {
+      const p = clip(place, 80);
+      if (!p) throw new Error('empty place');
+      if (link() !== 'open') throw new Error('he is across');
+      if (openInvitation() || activeMeeting()) throw new Error('one is already open');
+      const now = Date.now(), when = at ? new Date(at) : new Date(now);
+      if (Number.isNaN(when.getTime()) || when - now > 48 * 60 * MIN) throw new Error('bad time');
+      const m = { id: newId(), from: 'her', status: 'invited', place: p, scene: clip(scene, 400), words: clip(words, 1000), at: new Date(Math.max(now, when.getTime())).toISOString(), createdAt: new Date(now).toISOString(), entries: [] };
+      store.update('meetings', list => [...list, m].slice(-200));
+      events.emit('meeting', meetingForHer(m));
+      if (holding()) log.info?.('[round] she invited him while his phone is away; it waits');
+      else scheduleReply();
+      return meetingForHer(m);
+    },
+    // Her answer to his invitation. Yes for now (or once its time has come) means she is there.
+    answerInvitation(id, { accept, words } = {}) {
+      const m = meetings().find(x => x.id === id);
+      if (!m || m.from !== 'him' || m.status !== 'invited') throw new Error('no such invitation');
+      const iso = new Date().toISOString(), soon = new Date(m.at) - Date.now() < 5 * MIN;
+      const status = !accept ? 'declined' : soon ? 'on' : 'set';
+      const next = updateMeeting(id, x => ({ ...x, status, reply: { text: clip(words, 1000), at: iso }, ...(status === 'on' ? { startedAt: iso } : {}) }));
+      if (status === 'on') { clearTimeout(wakeTimer); scheduleMeet(soonMs()); } else if (!holding()) scheduleReply();
+      return meetingForHer(next);
+    },
+    // She goes to a meeting that was set for later, once its time has come (a few minutes early is fine).
+    arrive(id) {
+      const m = meetings().find(x => x.id === id);
+      if (!m || m.status !== 'set') throw new Error('no such meeting');
+      if (new Date(m.at) - Date.now() > 10 * MIN) throw new Error('not yet');
+      if (link() !== 'open') throw new Error('he is across');
+      const next = updateMeeting(id, x => ({ ...x, status: 'on', startedAt: new Date().toISOString() }));
+      clearTimeout(wakeTimer);
+      scheduleMeet(soonMs());
+      return meetingForHer(next);
+    },
+    // What she says and does in the meeting, as she writes it.
+    meetingSay(id, text, clientId) {
+      const m = activeMeeting(), clean = clip(text, 2000);
+      if (!m || m.id !== id) throw new Error('no meeting on');
+      if (!clean) throw new Error('empty');
+      const existing = clientId && m.entries.find(e => e.id === clientId);
+      if (existing) return existing;
+      const entry = { id: clientId && /^[\w-]{8,100}$/.test(clientId) ? clientId : newId(), at: new Date().toISOString(), who: 'her', text: clean };
+      updateMeeting(id, x => ({ ...x, entries: [...x.entries, entry] }));
+      appendWorld([{ at: entry.at, kind: 'her', text: clean, meeting: id, deliveredAt: entry.at }]);
+      scheduleMeet();
+      return { id: entry.id, at: entry.at, who: 'her', text: clean };
+    },
+    // She leaves the meeting.
+    leaveMeeting(id) {
+      const m = activeMeeting();
+      if (!m || m.id !== id) throw new Error('no meeting on');
+      endMeeting(id, 'her');
+      return meetingForHer(meetings().find(x => x.id === id));
+    },
+    // She takes back her invitation, or cancels a meeting set for later.
+    withdrawInvitation(id) {
+      const m = meetings().find(x => x.id === id);
+      if (!m || !(m.status === 'set' || (m.status === 'invited' && m.from === 'her'))) throw new Error('nothing to take back');
+      const next = updateMeeting(id, x => ({ ...x, status: 'withdrawn' }));
+      if (next.himKnows && !holding()) scheduleReply();
+      return meetingForHer(next);
+    },
     // What she can see of the world, the last 500 lines: offstage stays out.
     worldForHer() {
       return store.get('worldLog').filter(seenByHim).slice(-500).map(forHer);
@@ -541,6 +762,10 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         const check = () => (!running && !queue.size ? resolve() : setTimeout(check, 20));
         check();
       });
+    },
+    // The narration still being written, for tests and a clean stop.
+    narrated() {
+      return narrating;
     },
   };
 }

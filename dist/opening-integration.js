@@ -40,6 +40,6 @@
  window.addEventListener('between:prefs',()=>{if(!motionAllowed())finish();});
  window.addEventListener('between:view',()=>{if(current!=='home')finish();});
  window.addEventListener('pagehide',finish,{once:true});
- if(current==='home'&&!location.hash.startsWith('#piece-'))playIntro();
+ if(current==='home'&&!location.hash.startsWith('#piece-')&&location.hash!=='#meet')playIntro();
  if(!frame)uncover();
 })();

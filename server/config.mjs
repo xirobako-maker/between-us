@@ -32,6 +32,8 @@ export function loadConfig(overrides = {}) {
     webSearch: env.WEB_SEARCH !== 'off',
     modelHim: env.MODEL_HIM ?? 'gemini-4-neon-xhigh',
     modelWorld: env.MODEL_WORLD ?? 'gemini-4-neon-high',
+    // The narrator of 「相见」: a few short lines of Chinese around his stretch.
+    modelNarrator: env.MODEL_NARRATOR ?? env.MODEL_WORLD ?? 'gemini-4-neon-high',
     // A conversation is started afresh once its context passes this many tokens.
     sessionTokens: num(env.SESSION_TOKENS, 200_000),
     runTimeoutMs: num(env.RUN_TIMEOUT_MS, 300_000),
@@ -45,6 +47,8 @@ export function loadConfig(overrides = {}) {
     talkChainMax: num(env.TALK_CHAIN_MAX, 8), // quick rounds in a row at most
     worldMailDelayMs: num(env.WORLD_MAIL_DELAY_MS, 180000), // her mail to someone here reaches the world this soon
     tickMs: num(env.TICK_MS, 30000), // how often mail and things set for later are checked
+    meetIdleMs: num(env.MEET_IDLE_MS, 3 * 3600_000), // a meeting she has written nothing in for this long ends
+    meetWorldEveryMs: num(env.MEET_WORLD_EVERY_MS, 15 * 60_000), // in a meeting the world steps first when its last step is older
     ombreUrl: (env.OMBRE_URL || '').replace(/\/+$/, ''),
     ombreToken: env.OMBRE_MCP_TOKEN || '',
     ombreDashboardPassword: env.OMBRE_DASHBOARD_PASSWORD || '',

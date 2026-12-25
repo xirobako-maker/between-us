@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { stamp, clock, dayKey, gapLabel } from './time.mjs';
+import { NARRATOR_NOTES, NARRATOR_SCHEMA } from './meetings.mjs';
 
 const SIDE_JA = { here: '此岸', there: '彼岸' };
 
@@ -13,7 +14,7 @@ const HIM_NOTES = `
 These notes describe how the days come to you here; they are not about who you are.
 
 - Each turn is a moment of your day. It starts with the date and time, then what she has sent since the last turn, what happened around you, what reached your phone from other people, and where you last said you were.
-- A turn that opens with 【これまで】 begins a new stretch of the conversation: that part is the recent record of your days, carried over in order (your messages and hers, where you said you were, what happened around you, word photos you kept).
+- A turn that opens with 【これまで】 begins a new stretch of the conversation: that part is the recent record of your days, carried over in order (your messages and hers, a meeting with her that is on or just ended, where you said you were, what happened around you, word photos you kept).
 - 【まわりで】 is what happened around you since the last turn, up to now, each with its time. A line marked （あなたに） is someone speaking to you or waiting on you there and then.
 - 【届いたもの】 is messages and mails from other people that reached your phone. 【彼女からのメール】 is mail from her.
 - 【スマホ】, when a turn has it, says your phone is not working as it usually does: whatever cannot reach anyone does not go out, whatever you put in the JSON.
@@ -25,6 +26,11 @@ These notes describe how the days come to you here; they are not about who you a
   - \`send\`: messages or mails from your phone to people in your life other than her, each with \`to\` and \`text\`. An empty list when you send none.
   - \`status\`: where you are and what you are doing in your day: what takes up this stretch of time. Messages with her are already in the conversation and are not a status of their own. \`until\` is the time (HH:MM) you expect that to last; the next turn comes then, or earlier if she writes while you have your phone, or if someone comes to you. \`side\` is "here" for this world, "there" for the place the survivors described. \`phone\` is whether you look at your phone during this stretch: "free" if you do, "away" if you will not. While you are away, what she writes waits, and you read it all when the stretch ends.
   - \`word_photo\`: if there is something in front of you that you want to keep, written down the way it looks. Leave it out otherwise.
+- 「相見」 is how the two of you meet face to face: through the app she comes to where you are, in person, and goes back the same way. It is as real as the rest of your day. Either of you can invite the other; nothing happens until the other says yes. While you are across, there is no meeting.
+  - \`invite_her\`: an invitation, when you want to see her: \`place\`, \`scene\` (what the two of you would do there, a sentence), \`words\` (what you say to her to ask), \`time\` (HH:MM, today or tomorrow; empty for now). Only while no invitation is open and she is not with you. Leave it out otherwise.
+  - 【相見の誘い】 is an invitation of hers. \`invitation_reply\` answers it: \`accept\`, and \`words\`, what you say back. If you want to but not then, you can say no and invite her for when you can.
+  - 【相見】 means she is with you now. \`meeting\` is this stretch of it: what you say and do, in order. Each \`say\` is words out loud to her, as you say them; each \`do\` is a few plain words of what you are doing as you do it. What she says, does and feels is only what she wrote. Stop where you would stop and leave room for her. \`end\` is true when you are the one bringing it to a close: this stretch is the parting.
+  - While she is with you, the people there see her and hear what is said out loud. To speak to one of them, use \`say\` with their name. Messages to her are for when she is not there.
 - Write everything in Japanese.
 - You can search the web (search_web). Files and the shell are not available here.
 `;
@@ -55,6 +61,8 @@ Write, as JSON:
 Each text is a sentence or two of natural Japanese, a fact, not a description. Most turns most lists are empty.
 
 The woman he writes to is not yours to write: never what she says, does, thinks or wants. The people here know of her only what he has told them and what they saw of her themselves. Some can write to her: someone who knows her through him and has a reason to, and, once something has happened to him, the hospital and the police, who reach the person closest to him. Who knows her, and how, you settle the first time and keep. What she writes to them comes to you, and they answer in their own time and way, or not.
+
+When she has come to meet him (【相見】), she is there in person: the people there see her and hear what is said out loud, and may speak to her. Still, what she says, does, thinks or wants is only what she wrote. A place they meet at is a real place, with its own steps, doors and lifts for a wheelchair.
 
 What he thinks, what he does, how he responds: not a word of it. When he has to be mentioned, leave out the subject.
 
@@ -89,6 +97,20 @@ export const HIM_SCHEMA = {
       type: 'object',
       properties: { place: { type: 'string' }, text: { type: 'string' } },
       required: ['place', 'text'],
+    },
+    invite_her: {
+      type: 'object',
+      properties: { place: { type: 'string' }, scene: { type: 'string' }, words: { type: 'string' }, time: { type: 'string', description: 'HH:MM, empty for now' } },
+      required: ['place', 'scene', 'words', 'time'],
+    },
+    invitation_reply: { type: 'object', properties: { accept: { type: 'boolean' }, words: { type: 'string' } }, required: ['accept', 'words'] },
+    meeting: {
+      type: 'object',
+      properties: {
+        lines: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['say', 'do'] }, text: { type: 'string' } }, required: ['kind', 'text'] } },
+        end: { type: 'boolean' },
+      },
+      required: ['lines', 'end'],
     },
   },
   required: ['messages', 'status'],
@@ -135,6 +157,7 @@ const writeIfChanged = (file, content, mode = 0o600) => {
 
 export const HIM_AGENT = 'matsuyama';
 export const WORLD_AGENT = 'world';
+export const NARRATOR_AGENT = 'narrator';
 
 // One custom agent per folder. excludeDefaultComponents drops Antigravity's own coding-agent prompt
 // and its default tools: the body below is the whole system prompt, and `tools` is the whole tool list.
@@ -158,8 +181,8 @@ function agentFile({ name, description, tools, body }) {
 // the world scripts. Also the shared settings (tools denied once more) and the two schemas.
 export function prepareWorkspaces(config) {
   const root = path.join(config.dataDir, 'agents');
-  const him = path.join(root, 'him'), world = path.join(root, 'world');
-  for (const dir of [root, him, world, path.join(him, '.agents', 'agents'), path.join(world, '.agents', 'agents')]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const him = path.join(root, 'him'), world = path.join(root, 'world'), narrator = path.join(root, 'narrator');
+  for (const dir of [root, him, world, narrator, ...[him, world, narrator].map(d => path.join(d, '.agents', 'agents'))]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
   const card = fs.readFileSync(config.cardFile, 'utf8').trim();
   const scripts = fs.readFileSync(config.worldFile, 'utf8').trim();
@@ -179,6 +202,9 @@ export function prepareWorkspaces(config) {
     body: `${scripts}\n${WORLD_NOTES}`,
   });
   writeIfChanged(path.join(world, '.agents', 'agents', `${WORLD_AGENT}.md`), worldFile);
+  // The narrator of 「相见」 sees neither the card nor the scripts: only each stretch it is given.
+  const narratorFile = agentFile({ name: NARRATOR_AGENT, description: 'The narrator of 相见', tools: ['finish'], body: NARRATOR_NOTES });
+  writeIfChanged(path.join(narrator, '.agents', 'agents', `${NARRATOR_AGENT}.md`), narratorFile);
 
   const mcpFile = path.join(him, '.agents', 'mcp_config.json'); // earlier layout: no MCP for him any more
   if (fs.existsSync(mcpFile)) fs.rmSync(mcpFile);
@@ -187,13 +213,14 @@ export function prepareWorkspaces(config) {
   const settings = { permissions: { deny, allow: [] } };
   const settingsFile = path.join(root, 'agy-settings.json');
   writeIfChanged(settingsFile, JSON.stringify(settings, null, 1));
-  const himSchema = path.join(root, 'him-schema.json'), worldSchema = path.join(root, 'world-schema.json');
+  const himSchema = path.join(root, 'him-schema.json'), worldSchema = path.join(root, 'world-schema.json'), narratorSchema = path.join(root, 'narrator-schema.json');
   writeIfChanged(himSchema, JSON.stringify(himSchemaFor(withMemory)));
   writeIfChanged(worldSchema, JSON.stringify(WORLD_SCHEMA));
+  writeIfChanged(narratorSchema, JSON.stringify(NARRATOR_SCHEMA));
   // A running agy conversation keeps the agent text it started with, so a changed card or notes start a new one.
   const digest = (...parts) => crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16);
   return {
-    him, world, settingsFile, himSchema, worldSchema, himAgent: HIM_AGENT, worldAgent: WORLD_AGENT,
+    him, world, narrator, settingsFile, himSchema, worldSchema, narratorSchema, himAgent: HIM_AGENT, worldAgent: WORLD_AGENT, narratorAgent: NARRATOR_AGENT,
     himPrompt: digest(himFile, JSON.stringify(himSchemaFor(withMemory))), worldPrompt: digest(worldFile, JSON.stringify(WORLD_SCHEMA)),
   };
 }
@@ -207,7 +234,7 @@ function messageLine(m, now, tz) {
 }
 
 // The recent record at the top of the first turn of a new conversation of his. Oldest first.
-export function recapBlock({ now = new Date(), tz, messages = [], statuses = [], world = [], photos = [] }) {
+export function recapBlock({ now = new Date(), tz, messages = [], statuses = [], world = [], photos = [], meetings = [] }) {
   const lines = ['【これまで】'];
   if (messages.length) {
     lines.push('', '◇ 彼女とのやりとり');
@@ -218,18 +245,20 @@ export function recapBlock({ now = new Date(), tz, messages = [], statuses = [],
       lines.push(`${clock(at, tz)} ${m.role === 'user' ? '彼女' : 'あなた'}「${m.text}」`);
     }
   }
+  for (const m of meetings) lines.push('', m);
   if (statuses.length) lines.push('', '◇ あなたが書いた現在地', ...statuses.map(st => `${stamp(new Date(st.at), tz)} ${statusLine(st)}`));
   if (world.length) lines.push('', '◇ まわりであったこと', ...world.map(w => `${stamp(new Date(w.at), tz)} ${w.text.trim()}`));
   if (photos.length) lines.push('', '◇ あなたが残した文字写真', ...photos.map(ph => `${stamp(new Date(ph.at), tz)}${ph.place ? ` ${ph.place}` : ''}「${ph.text}」`));
   return lines.join('\n');
 }
 
-export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], happening, received = '', herMails = [], phoneNote = '', lastStatus, recap = '', memories = '' }) {
+export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], happening, received = '', herMails = [], phoneNote = '', lastStatus, recap = '', memories = '', meeting = '' }) {
   const gap = gapLabel(lastRoundAt, now);
   const lines = [];
   if (recap) lines.push(recap.trim(), '');
   lines.push(`【いま】${stamp(now, tz)}${gap ? `（前回から${gap}）` : ''}`, '');
   if (phoneNote) lines.push(`【スマホ】${phoneNote}`, '');
+  if (meeting) lines.push(meeting.trim(), '');
   if (newMessages.length) lines.push('【彼女から】', ...newMessages.map(m => messageLine(m, now, tz)), '');
   else lines.push('【彼女から】新しいメッセージはない。', '');
   if (herMails.length) lines.push('【彼女からのメール】', ...herMails.map(m => `${messageLine({ date: m.date, text: '' }, now, tz).replace(/「」$/, '')} 件名「${m.subject || '（なし）'}」\n${m.text}`), '');
@@ -246,6 +275,7 @@ const LINK_JA = { open: 'ふつうに使える。', cut: 'どこにも繋がら�
 export function worldRecordLine(w, tz) {
   const when = stamp(new Date(w.at), tz);
   if (w.kind === 'said') return `${when} 彼→${w.to}（声に出して）「${w.text}」`;
+  if (w.kind === 'her') return `${when} 彼女（その場で。彼女が書いたとおり）：${w.text}`;
   if (w.kind === 'sent') return `${when} 彼→${w.to}（スマホから）「${w.text}」`;
   if (w.kind === 'to_him') return `${when} ${w.from}→彼（スマホに）「${w.text}」`;
   if (w.kind === 'offstage') return `${when} （彼の知らないところで）${w.who ? `${w.who}：` : ''}${w.text}`;
@@ -255,9 +285,10 @@ export function worldRecordLine(w, tz) {
 export const mailLine = (m, tz) => `${stamp(new Date(m.date), tz)} ${m.from === 'her' ? '彼女' : m.from}→${m.to === 'her' ? '彼女' : m.to} 件名「${m.subject || '（なし）'}」\n${m.text}`;
 const laterLine = (l, tz) => `${stamp(new Date(l.at), tz)} ${l.who}${l.place ? `（${l.place}）` : ''}：${l.text}${l.toHim ? '（彼に）' : ''}`;
 
-export function worldTurn({ now = new Date(), tz, lastWorldAt, lastStatus, earlierStatuses = [], said = [], sent = [], mails = [], dueLater = [], aheadLater = [], ledger = [], link = 'open', recentWorld = [], remembered = null }) {
+export function worldTurn({ now = new Date(), tz, lastWorldAt, lastStatus, earlierStatuses = [], said = [], sent = [], mails = [], dueLater = [], aheadLater = [], ledger = [], link = 'open', recentWorld = [], remembered = null, meeting = '' }) {
   const lines = [`【いま】${stamp(now, tz)}${lastWorldAt ? `（前回のあなたのターン：${stamp(new Date(lastWorldAt), tz)}）` : ''}`, '', `【彼がいま書いている現在地】${statusLine(lastStatus) || 'まだない。'}`];
   if (earlierStatuses.length) lines.push('', '【それ以前の彼】', ...earlierStatuses.map(s => `${stamp(new Date(s.at), tz)} ${statusLine(s)}`));
+  if (meeting) lines.push('', meeting);
   if (said.length) lines.push('', '【前回から彼が声に出したこと】', ...said.map(w => worldRecordLine(w, tz)));
   if (sent.length) lines.push('', '【前回から彼がスマホから送ったもの】', ...sent.map(w => worldRecordLine(w, tz)));
   if (mails.length) lines.push('', '【彼女とここの人たちのメール】（新しいものほど下）', ...mails.map(m => mailLine(m, tz)));

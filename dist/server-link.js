@@ -80,9 +80,12 @@ function open(){
  source.addEventListener('word-photo',e=>{try{window.betweenWordPhotos?.restore([JSON.parse(e.data)]);}catch{}});
  source.addEventListener('world',e=>{try{window.betweenPresence?.setWorld(JSON.parse(e.data));}catch{}});
  source.addEventListener('mail',e=>{try{const m=JSON.parse(e.data);setMails([...mails.filter(x=>x.id!==m.id),m]);}catch{}});
+ source.addEventListener('meeting',e=>{try{window.betweenMeetings?.update(JSON.parse(e.data));}catch{}});
  source.addEventListener('round',e=>{
   const r=JSON.parse(e.data);
   showTyping(Boolean(r.running&&r.kind==='reply'));
+  window.betweenMeetings?.setRunning(Boolean(r.running));
+  if(r.link)window.betweenMeetings?.setLink(r.link);
   if(!r.running&&r.error)setDraftStatus('这一轮没接通 · 稍后会自动再试');
  });
  source.onerror=async()=>{showTyping(false);try{const s=await (await fetch('/api/status',{credentials:'same-origin'})).json();if(!s.authed){source.close();showLogin();}}catch{}};
@@ -94,6 +97,7 @@ async function refresh(){
  try{window.betweenWordPhotos?.restore(state.wordPhotos||[]);}catch{}
  try{if(Array.isArray(state.world))window.betweenPresence?.setWorld(state.world,{replace:true});}catch{}
  setMails(state.mails||[]);
+ try{window.betweenMeetings?.set(state.meetings||[],{link:state.link});window.betweenMeetings?.setRunning(Boolean(state.running));}catch{}
  showTyping(Boolean(state.running));
  if(state.lastError&&!state.running)setDraftStatus('上一轮没接通 · 稍后会自动再试');
 }
