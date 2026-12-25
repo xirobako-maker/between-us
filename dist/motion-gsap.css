@@ -4,7 +4,7 @@
 .gsap-motion .echo [data-layer=thorn]{z-index:3}
 .gsap-motion .within .within-open,.gsap-motion .within.within-on .within-open{clip-path:url(#reveal-back)!important}
 .gsap-motion .touch .bone-overlay{clip-path:url(#reveal-bones)}
-.gsap-motion .within .within-closed{mask:url(#cover-back);-webkit-mask:url(#cover-back)}
+.gsap-motion .within .within-closed{clip-path:url(#cover-back-clip)}
 .gsap-motion .within .within-closed,.gsap-motion .within.within-on .within-closed{opacity:.75!important}
 .gsap-motion .within .within-open{mix-blend-mode:multiply}
 .wrap-thread{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--blue);stroke-linecap:round;stroke-linejoin:round;pointer-events:none;overflow:visible}

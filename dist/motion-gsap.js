@@ -11,7 +11,7 @@
  const NS='http://www.w3.org/2000/svg';
  const element=(tag,attrs={})=>{const el=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,v));return el;};
  const defs=element('svg',{class:'motion-svg-defs','aria-hidden':'true'});
- defs.innerHTML='<defs><clipPath id="reveal-bones" clipPathUnits="objectBoundingBox"><path id="bone-reveal-path" d="M.49 .48C.51 .47 .52 .49 .51 .51C.50 .53 .48 .51 .49 .48Z"/></clipPath><clipPath id="reveal-moon" clipPathUnits="objectBoundingBox"><path id="moon-reveal-path" d="M.23 .56C.24 .53 .28 .54 .28 .57C.27 .60 .23 .59 .23 .56Z"/></clipPath><clipPath id="reveal-back" clipPathUnits="objectBoundingBox"><path id="back-reveal-path" d="M.50 .44C.505 .44 .505 .47 .50 .48C.495 .47 .495 .44 .50 .44Z"/></clipPath><mask id="cover-back" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox" x="0" y="0" width="1" height="1" style="mask-type:luminance"><rect width="1" height="1" fill="white"/><path id="back-cover-path" fill="black" d="M.50 .44C.505 .44 .505 .47 .50 .48C.495 .47 .495 .44 .50 .44Z"/></mask></defs>';
+ defs.innerHTML='<defs><clipPath id="reveal-bones" clipPathUnits="objectBoundingBox"><path id="bone-reveal-path" d="M.49 .48C.51 .47 .52 .49 .51 .51C.50 .53 .48 .51 .49 .48Z"/></clipPath><clipPath id="reveal-moon" clipPathUnits="objectBoundingBox"><path id="moon-reveal-path" d="M.23 .56C.24 .53 .28 .54 .28 .57C.27 .60 .23 .59 .23 .56Z"/></clipPath><clipPath id="reveal-back" clipPathUnits="objectBoundingBox"><path id="back-reveal-path" d="M.50 .44C.505 .44 .505 .47 .50 .48C.495 .47 .495 .44 .50 .44Z"/></clipPath><mask id="cover-back" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox" x="0" y="0" width="1" height="1" style="mask-type:luminance"><rect width="1" height="1" fill="white"/><path id="back-cover-path" fill="black" d="M.50 .44C.505 .44 .505 .47 .50 .48C.495 .47 .495 .44 .50 .44Z"/></mask><clipPath id="cover-back-clip" clipPathUnits="objectBoundingBox"><path id="back-cover-clip-path" clip-rule="evenodd" d="M-.01 -.01H1.01V1.01H-.01Z M.50 .44C.505 .44 .505 .47 .50 .48C.495 .47 .495 .44 .50 .44Z"/></clipPath></defs>';
  document.body.prepend(defs);
  const timelines=new Map();let openingTL=null,growingTL=null,ambient=[];
  const full='M-.12 -.12C.3 -.18 .82 -.1 1.12 -.12C1.18 .3 1.12 .76 1.12 1.12C.75 1.18 .3 1.12 -.12 1.12C-.18 .8 -.12 .28 -.12 -.12Z';
@@ -19,6 +19,9 @@
  const boneStart=defs.querySelector('#bone-reveal-path').getAttribute('d');
  const moonStart=defs.querySelector('#moon-reveal-path').getAttribute('d');
  const backStart=defs.querySelector('#back-reveal-path').getAttribute('d');
+ // The closed back is cut by a clip-path with a hole, not by the SVG mask: iPhone Safari does not apply an SVG <mask> to
+ // a page image and leaves it blank. The hole follows the mask's path, which the timeline morphs.
+ {const cover=defs.querySelector('#back-cover-path'),hole=defs.querySelector('#back-cover-clip-path');const follow=()=>hole.setAttribute('d','M-.01 -.01H1.01V1.01H-.01Z '+cover.getAttribute('d'));new MutationObserver(follow).observe(cover,{attributes:true,attributeFilter:['d']});follow();}
  function setupLayers(){
   const signal=$('[data-art="signal"]');if(signal&&!signal.querySelector('.tear-attachment')){signal.querySelector('.tear-layer')?.remove();const svg=signal.querySelector('[data-layer="skull"] svg');if(svg){const tear=element('g',{class:'tear-attachment'});tear.innerHTML='<path class="tear-stroke" d="M978 546C975 575 988 594 987 627C986 671 981 703 987 744"/><path class="falling-tear" d="M0 -17C-8 -4 -16 7 -12 16C-8 29 12 29 16 16C20 7 7 -6 0 -17Z"/>';svg.append(tear);}}
   const touch=$('[data-art="touch"]');if(touch&&!touch.querySelector('.wrap-thread')){
