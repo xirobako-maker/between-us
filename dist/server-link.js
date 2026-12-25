@@ -189,7 +189,7 @@ async function testPush(){
 
 /* --- login --- */
 const login=node('dialog','server-login');login.setAttribute('aria-labelledby','server-login-title');
-login.innerHTML='<form method="dialog"><p class="server-login-kicker">BETWEEN US</p><h2 id="server-login-title">输入密码</h2><p class="server-login-copy">这台服务器上的对话需要密码。</p><input class="feature-field" type="password" autocomplete="current-password" required aria-label="密码"><p class="server-login-error" role="alert"></p><div class="confirm-actions"><button type="submit">进入 ↗</button></div></form>';
+login.innerHTML='<form method="dialog"><p class="server-login-kicker">BETWEEN US</p><h2 id="server-login-title">输入密码</h2><p class="server-login-copy">这台服务器上的对话需要密码。</p><input class="feature-field" type="password" autocomplete="current-password" required aria-label="密码"><p class="server-login-error" role="alert"></p><div class="confirm-actions"><button type="submit" class="pill pill-solid">进入</button></div></form>';
 document.body.append(login);
 login.addEventListener('cancel',e=>e.preventDefault());
 login.querySelector('form').addEventListener('submit',async e=>{
@@ -251,9 +251,9 @@ function decorateLetterRoom(root){
  for(const k of Object.keys(names)){const b=node('button','',names[k]);b.type='button';b.setAttribute('role','tab');b.onclick=()=>select(k);buttons[k]=b;tabs.append(b);}
  const panel=node('div','mailbox');
  const bar=node('div','letter-intro');bar.append(node('span','','MAIL / BETWEEN US'));
- const write=node('button','','写一封邮件 ↗');write.type='button';write.onclick=()=>compose();bar.append(write);
+ const write=node('button','pill','写一封邮件');write.type='button';write.onclick=()=>compose();bar.append(write);
  const form=node('form','letter-form mail-form');form.hidden=true;
- form.innerHTML='<label class="mail-to-row"><span>收件人</span><select id="mail-to"></select></label><label class="sr-only" for="mail-subject">主题</label><input id="mail-subject" maxlength="120" placeholder="主题"><label class="sr-only" for="mail-body">内容</label><textarea id="mail-body" maxlength="10000" placeholder="想写的话。"></textarea><div class="letter-stamp"><button type="button" class="mail-cancel">先不写了</button><button type="submit">寄出 ↗</button></div>';
+ form.innerHTML='<label class="mail-to-row"><span>收件人</span><select id="mail-to"></select></label><label class="sr-only" for="mail-subject">主题</label><input id="mail-subject" maxlength="120" placeholder="主题"><label class="sr-only" for="mail-body">内容</label><textarea id="mail-body" maxlength="10000" placeholder="想写的话。"></textarea><div class="letter-stamp"><button type="button" class="mail-cancel">先不写了</button><button type="submit" class="pill pill-solid">寄出</button></div>';
  const list=node('div','letter-list mail-list'),note=node('p','feature-status');note.setAttribute('role','status');
  panel.append(bar,form,list,note);
  let tab='inbox',replyTo=null;
@@ -279,7 +279,7 @@ function decorateLetterRoom(root){
   mailDialog.replaceChildren();
   mailDialog.append(node('p','feature-label',`${who(m.from)} → ${who(m.to)} · ${when(m.date)}`),node('h2','',m.subject||'（无主题）'),node('p','letter-read-body',m.text));
   const actions=node('div','feature-actions');
-  if(m.to==='her'){const b=node('button','feature-button','回信');b.type='button';b.onclick=()=>{mailDialog.close();select('inbox');compose(m.from,/^re:/i.test(m.subject||'')?m.subject:`Re: ${m.subject||''}`.trim(),m.id);};actions.append(b);}
+  if(m.to==='her'){const b=node('button','pill pill-small','回信');b.type='button';b.onclick=()=>{mailDialog.close();select('inbox');compose(m.from,/^re:/i.test(m.subject||'')?m.subject:`Re: ${m.subject||''}`.trim(),m.id);};actions.append(b);}
   const close=node('button','feature-button','合上');close.type='button';close.onclick=()=>mailDialog.close();actions.append(close);
   mailDialog.append(actions);mailDialog.showModal();
   if(m.to==='her'&&!m.readAt){setMails(mails.map(x=>x.id===m.id?{...x,readAt:new Date().toISOString()}:x));api('/api/mail/read',{method:'POST',body:JSON.stringify({ids:[m.id]})}).catch(()=>{});}

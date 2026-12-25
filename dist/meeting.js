@@ -33,11 +33,14 @@ function openMeet(){
  if(!linked){toast?.('连上服务器以后才能相见。');return;}
  reading=null;
  if(current!=='meet'){
-  const old=document.getElementById(current+'-view');if(old)old.hidden=true;
-  view.hidden=false;view.classList.remove('entering');void view.offsetWidth;view.classList.add('entering');
-  current='meet';document.body.dataset.page='meet';history.replaceState(null,'','#meet');
-  document.querySelectorAll('[data-page]').forEach(b=>{if(b.dataset.page==='talk')b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-  window.dispatchEvent(new CustomEvent('between:view',{detail:'meet'}));
+  const show=()=>{
+   const old=document.getElementById(current+'-view');if(old)old.hidden=true;
+   view.hidden=false;view.classList.remove('entering');void view.offsetWidth;view.classList.add('entering');
+   current='meet';document.body.dataset.page='meet';history.replaceState(null,'','#meet');
+   document.querySelectorAll('[data-page]').forEach(b=>{if(b.dataset.page==='talk')b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+   window.dispatchEvent(new CustomEvent('between:view',{detail:'meet'}));
+  };
+  if(window.betweenMotion)betweenMotion.swap(show,'forward');else show();
  }
  draw();window.scrollTo(0,0);
  const h=view.querySelector('h1');h.tabIndex=-1;h.focus({preventScroll:true});
@@ -76,7 +79,10 @@ function draw(){
  // In a meeting that is already on screen only the conversation is redrawn: the box she types in stays.
  const on0=active(),form0=body.querySelector('.meet-composer');
  if(on0&&!reading&&form0&&form0.dataset.id===on0.id){
-  body.querySelector('.meet-stream')?.replaceWith(stream(on0,true));
+  // What changed since the last drawing (a new stretch, her line, narration landing on his lines) fades up.
+  const old=body.querySelector('.meet-stream'),before=old?[...old.children].map(c=>c.textContent):[];
+  const next=stream(on0,true);[...next.children].forEach((c,i)=>{if(c.textContent!==before[i])c.classList.add('is-new');});
+  if(old)old.replaceWith(next);
   keepLatestInSight(form0);
   return;
  }
@@ -137,7 +143,7 @@ function keepLatestInSight(form){
 function drawMeeting(m,keep,focused){
  body.append(sceneHead(m,`相见中 · ${clock(m.startedAt)} 起`),stream(m,true));
  const form=node('form','meet-composer');form.dataset.id=m.id;
- form.innerHTML='<label class="sr-only" for="meet-text">你说的话、做的事</label><textarea id="meet-text" rows="3" maxlength="2000" placeholder="写下你说的话、做的事"></textarea><div class="meet-actions"><button type="button" class="meet-leave">离开</button><span class="meet-status" role="status"></span><button type="submit" class="meet-send">写下 ↗</button></div>';
+ form.innerHTML='<label class="sr-only" for="meet-text">你说的话、做的事</label><textarea id="meet-text" rows="3" maxlength="2000" placeholder="写下你说的话、做的事"></textarea><div class="meet-actions"><button type="button" class="meet-leave">离开</button><span class="meet-status" role="status"></span><button type="submit" class="meet-send pill pill-solid pill-small">写下</button></div>';
  const box=form.querySelector('textarea'),status=form.querySelector('.meet-status'),leave=form.querySelector('.meet-leave');
  box.value=keep;
  let typedAt=0;
@@ -177,7 +183,7 @@ function drawOpen(m){
   if(m.words)card.append(node('p','meet-line',`「${m.words}」`));
   const reply=node('textarea','meet-reply');reply.rows=2;reply.maxLength=1000;reply.placeholder='回他一句（可以不写）';reply.setAttribute('aria-label','回他一句');
   const actions=node('div','meet-actions');
-  actions.append(button('这次不行','meet-secondary',async()=>{const r=await post('/api/meetings/answer',{id:m.id,accept:false,words:reply.value.trim()});update(r.meeting);}),button('好，去 ↗','meet-primary',async()=>{const r=await post('/api/meetings/answer',{id:m.id,accept:true,words:reply.value.trim()});update(r.meeting);}));
+  actions.append(button('这次不行','meet-secondary',async()=>{const r=await post('/api/meetings/answer',{id:m.id,accept:false,words:reply.value.trim()});update(r.meeting);}),button('好，去','meet-primary pill pill-solid',async()=>{const r=await post('/api/meetings/answer',{id:m.id,accept:true,words:reply.value.trim()});update(r.meeting);}));
   card.append(reply,actions,status);
  }else if(m.status==='invited'){
   card.append(sceneHead(m,`你约了${himName()} · ${when(m.at)}`));
@@ -191,7 +197,7 @@ function drawOpen(m){
   if(said)card.append(node('p','meet-line',`「${said}」`));
   const actions=node('div','meet-actions');
   actions.append(button('取消约定','meet-secondary',async()=>{const r=await post('/api/meetings/withdraw',{id:m.id});update(r.meeting);}));
-  if(due(m))actions.append(button(`去见${himName()} ↗`,'meet-primary',async()=>{const r=await post('/api/meetings/arrive',{id:m.id});update(r.meeting);}));
+  if(due(m))actions.append(button(`去见${himName()}`,'meet-primary pill pill-solid',async()=>{const r=await post('/api/meetings/arrive',{id:m.id});update(r.meeting);}));
   else card.append(node('p','meet-wait','到时间前十分钟，这里会出现「去见他」。'));
   card.append(actions,status);
  }
@@ -207,7 +213,7 @@ function drawInvite(){
   body.append(note);
  }else if(last?.status==='lapsed')body.append(node('p','meet-wait',`${himName()}去了那边，${last.place}那次没能见成。`));
  const form=node('form','meet-invite');
- form.innerHTML='<p class="feature-subtitle">约他见一面。他会看自己这会儿在做什么、想不想去，再回你。</p><label><span>地点</span><input name="place" maxlength="80" required placeholder="比如：神保町的喫茶店"></label><label><span>想一起做什么</span><textarea name="scene" rows="2" maxlength="400" placeholder="一句话就好"></textarea></label><label><span>对他说的话</span><textarea name="words" rows="2" maxlength="1000" placeholder="邀请他的原话"></textarea></label><fieldset class="meet-when"><legend>什么时候</legend><label><input type="radio" name="when" value="now" checked> 现在</label><label><input type="radio" name="when" value="later"> 定个时间</label><input type="datetime-local" name="at" hidden></fieldset><div class="meet-actions"><span class="meet-status" role="status"></span><button type="submit" class="meet-primary">发出邀请 ↗</button></div>';
+ form.innerHTML='<p class="feature-subtitle">约他见一面。他会看自己这会儿在做什么、想不想去，再回你。</p><label><span>地点</span><input name="place" maxlength="80" required placeholder="比如：神保町的喫茶店"></label><label><span>想一起做什么</span><textarea name="scene" rows="2" maxlength="400" placeholder="一句话就好"></textarea></label><label><span>对他说的话</span><textarea name="words" rows="2" maxlength="1000" placeholder="邀请他的原话"></textarea></label><fieldset class="meet-when"><legend>什么时候</legend><label><input type="radio" name="when" value="now" checked> 现在</label><label><input type="radio" name="when" value="later"> 定个时间</label><input type="datetime-local" name="at" hidden></fieldset><div class="meet-actions"><span class="meet-status" role="status"></span><button type="submit" class="meet-primary pill pill-solid">发出邀请</button></div>';
  const at=form.querySelector('[name=at]'),status=form.querySelector('.meet-status');
  const local=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
  at.min=local(new Date());at.max=local(new Date(Date.now()+47*3600000));

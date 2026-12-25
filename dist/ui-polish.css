@@ -1,0 +1,90 @@
+/* Buttons and motion shared by every screen. Loaded last, after the page's own styles. */
+
+/* --- Buttons ---------------------------------------------------------------------------------
+   An action is an ink outline pill with a small blue dot, the shape of the category pills on the home
+   page; the one action a form is for is the filled blue pill. Pressing (or hovering with a mouse) runs
+   ink across it from the left. Secondary choices (cancel, not now, close) stay quiet text. */
+:is(button,label,a).pill{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:38px;padding:0 15px 0 17px;margin:4px 0;border:.7px solid var(--ink);border-radius:99px;background:transparent;color:var(--ink);font-family:inherit;font-size:max(var(--font-min, 8px), round(nearest, calc((13px) * var(--type-scale, 1)), 4px), round(nearest, calc((13px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));line-height:1;letter-spacing:.03em;text-decoration:none;white-space:nowrap;overflow:hidden;isolation:isolate;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:color .4s var(--ease),border-color .4s var(--ease),transform .25s var(--ease)}
+:is(button,label,a).pill:before{content:'';position:absolute;inset:-1px;background:var(--ink);transform:scaleX(0);transform-origin:left center;transition:transform .5s var(--ease);z-index:-1}
+:is(button,label,a).pill:after{content:'';flex:none;width:5px;height:5px;border-radius:50%;background:var(--blue);transition:background .4s var(--ease),transform .4s var(--ease)}
+:is(button,label,a).pill:active{transform:scale(.97);color:var(--paper)}
+:is(button,label,a).pill:active:before{transform:scaleX(1)}
+:is(button,label,a).pill:active:after{background:var(--paper);transform:scale(1.3)}
+@media(hover:hover){:is(button,label,a).pill:hover{color:var(--paper)}:is(button,label,a).pill:hover:before{transform:scaleX(1)}:is(button,label,a).pill:hover:after{background:var(--paper)}}
+:is(button,label,a).pill:focus-visible{outline:1px solid var(--blue);outline-offset:3px}
+:is(button,label,a).pill:disabled,:is(button,label,a).pill[aria-disabled=true]{opacity:.38;pointer-events:none}
+:is(button,label,a).pill.pill-solid{background:var(--blue);border-color:var(--blue);color:var(--paper)}
+:is(button,label,a).pill.pill-solid:after{background:var(--paper)}
+:is(button,label,a).pill.pill-solid:active{border-color:var(--ink)}
+@media(hover:hover){:is(button,label,a).pill.pill-solid:hover{border-color:var(--ink)}}
+:is(button,label,a).pill.pill-small{min-height:32px;padding:0 12px 0 14px;gap:8px;font-size:max(var(--font-min, 8px), round(nearest, calc((12px) * var(--type-scale, 1)), 4px), round(nearest, calc((12px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)))}
+/* The import button is a label around a hidden file input. */
+.data-actions label.pill input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.data-actions{gap:10px 12px}
+
+/* Quiet text actions: ink, a fine underline, no colour. */
+.feature-button:not(.pill),.text-button:not(.pill){color:#3d413b;text-decoration:underline;text-decoration-color:var(--guide);text-decoration-thickness:.6px;text-underline-offset:5px;transition:color .3s var(--ease),text-decoration-color .3s var(--ease)}
+.feature-button:not(.pill):active,.text-button:not(.pill):active{color:var(--blue);text-decoration-color:var(--blue)}
+@media(hover:hover){.feature-button:not(.pill):hover,.text-button:not(.pill):hover{color:var(--blue);text-decoration-color:var(--blue)}}
+
+/* The scene pages' full-width action row ends on the same dot. */
+.scene-action:after{content:'';flex:none;width:5px;height:5px;border-radius:50%;background:var(--blue);margin-left:12px;transition:transform .4s var(--ease)}
+.scene-action:active:after{transform:scale(1.6)}
+
+/* Small press feedback on icons and the bottom bar. */
+.icon-button,.bottom-nav button,.message-more,.meet-header-button{transition:transform .25s var(--ease)}
+.icon-button:active,.message-more:active,.meet-header-button:active{transform:scale(.9)}
+.bottom-nav button:active{transform:scale(.95)}
+
+/* --- Page changes ----------------------------------------------------------------------------
+   The page that was there is copied (ui-polish.js) and fades out on top while the new one comes in,
+   a little from the side the user is going. */
+.view.entering{animation:view-in .5s .04s cubic-bezier(.22,1,.36,1) backwards}
+html[data-nav-dir=forward] .view.entering{--view-x:18px}
+html[data-nav-dir=back] .view.entering{--view-x:-18px}
+@keyframes view-in{from{opacity:0;transform:translate3d(var(--view-x,0px),8px,0)}}
+.view-ghost{background:var(--paper)}
+
+/* Rows of a list come in one after another when its page opens or a tab changes it. */
+:is(.view-fresh,.list-refresh) :is(.memory-list,.letter-list,.word-grid,.meet-records,.presence-trail-list)>*{animation:rise-in .5s cubic-bezier(.22,1,.36,1) backwards}
+:is(.view-fresh,.list-refresh) :is(.memory-list,.letter-list,.word-grid,.meet-records,.presence-trail-list)>*:nth-child(1){animation-delay:.08s}
+:is(.view-fresh,.list-refresh) :is(.memory-list,.letter-list,.word-grid,.meet-records,.presence-trail-list)>*:nth-child(2){animation-delay:.13s}
+:is(.view-fresh,.list-refresh) :is(.memory-list,.letter-list,.word-grid,.meet-records,.presence-trail-list)>*:nth-child(3){animation-delay:.18s}
+:is(.view-fresh,.list-refresh) :is(.memory-list,.letter-list,.word-grid,.meet-records,.presence-trail-list)>*:nth-child(4){animation-delay:.23s}
+:is(.view-fresh,.list-refresh) :is(.memory-list,.letter-list,.word-grid,.meet-records,.presence-trail-list)>*:nth-child(5){animation-delay:.28s}
+:is(.view-fresh,.list-refresh) :is(.memory-list,.letter-list,.word-grid,.meet-records,.presence-trail-list)>*:nth-child(n+6){animation-delay:.32s}
+@keyframes rise-in{from{opacity:0;transform:translate3d(0,10px,0)}}
+
+/* Tabs: the underline and the weight change ease instead of jumping. */
+.memory-source button{transition:opacity .35s var(--ease),border-color .35s var(--ease)}
+
+/* --- Chat ------------------------------------------------------------------------------------ */
+.message.is-arriving{animation:bubble-in .5s cubic-bezier(.22,1,.36,1) backwards;animation-delay:var(--arrive-delay,0ms)}
+.message.incoming.is-arriving{transform-origin:left bottom}
+.message.outgoing.is-arriving{transform-origin:right bottom}
+@keyframes bubble-in{from{opacity:0;transform:translate3d(0,12px,0) scale(.97)}}
+.meet-banner:not([hidden]){animation:rise-in .45s cubic-bezier(.22,1,.36,1) backwards}
+
+/* 相见: a new stretch, her line, or the narration landing on his lines fades up. */
+.meet-stream>.is-new{animation:rise-in .55s cubic-bezier(.22,1,.36,1) backwards}
+
+/* --- Dialogs: the backdrop fades; closing sinks and fades (ui-polish.js waits for it) ---------- */
+dialog[open]::backdrop{animation:backdrop-in .35s ease backwards}
+dialog.is-closing{animation:dialog-out .22s cubic-bezier(.4,0,1,1) forwards}
+dialog.is-closing::backdrop{animation:backdrop-out .22s ease forwards}
+@keyframes backdrop-in{from{opacity:0}}
+@keyframes backdrop-out{to{opacity:0}}
+@keyframes dialog-out{to{opacity:0;transform:translate3d(0,10px,0) scale(.985)}}
+
+/* --- Bottom bar: the ring around the current page draws itself, then its dot drops in ---------- */
+.bottom-nav button[aria-current=page] svg path{stroke-dasharray:1 1;animation:ring-draw .75s cubic-bezier(.22,1,.36,1) backwards}
+.bottom-nav svg circle{transform-box:fill-box;transform-origin:center}
+.bottom-nav button[aria-current=page] svg circle{animation:dot-in .45s .4s cubic-bezier(.34,1.56,.64,1) backwards}
+@keyframes ring-draw{from{stroke-dashoffset:1}}
+@keyframes dot-in{from{transform:scale(0)}}
+
+@media(prefers-reduced-motion:reduce){.view-ghost{display:none}}
+.profile-save.pill{width:auto;margin-top:16px}
+/* Cancel next to a filled pill in the letter and mail forms: quiet, not blue. */
+.letter-stamp button:not(.pill),.memory-cancel:not(.pill){color:#5d625b;text-decoration:underline;text-decoration-color:var(--guide);text-decoration-thickness:.6px;text-underline-offset:5px}
+.letter-stamp button:not(.pill):active,.memory-cancel:not(.pill):active{color:var(--ink)}
