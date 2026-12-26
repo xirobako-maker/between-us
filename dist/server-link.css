@@ -36,6 +36,11 @@
 /* Home Screen app on a phone: the page runs under the status bar (black-translucent), so it keeps the status
    bar's height clear, plus 24px for the frosted band iOS 27 draws below it (WebKit bug 301994). */
 html.home-app{--home-top:calc(env(safe-area-inset-top) + 24px)}
+/* If iOS leaves a strip below the page (see server-link.js), it at least shows the page's paper. */
+html.home-app{background:var(--paper)}
+/* While iOS keeps the page short of the screen (server-link.js), the indicator is already below it: no room kept for it. */
+html.home-app.vp-short .bottom-nav{height:var(--nav-height);padding-bottom:0}
+html.home-app.vp-short:not(.keyboard-pinned) main{padding-bottom:var(--nav-height)}
 @media (max-width:460px){
  html.home-app .app{padding-top:var(--home-top)}
  html.home-app .canvas{min-height:calc(100svh - var(--home-top) - var(--nav-height) - env(safe-area-inset-bottom))}
@@ -77,3 +82,8 @@ html.keyboard-pinned main{padding-bottom:0}
 .mail-cancel{background:none;border:0;color:var(--muted,#777);font:inherit;cursor:pointer}
 .mail-read-dialog .letter-read-body{white-space:pre-wrap}
 body.has-unread-mail .specimen.within .module-enter::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--blue);margin-left:6px;vertical-align:middle}
+
+/* Phone, on the chat: the page itself never moves. The chat scrolls inside, the bar stays at the bottom. */
+@media (max-width:699px){
+ html:has(body[data-page="talk"]),body[data-page="talk"]{overflow:hidden;overscroll-behavior:none}
+}

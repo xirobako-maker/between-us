@@ -371,3 +371,30 @@ window.addEventListener('online',flush);
  window.addEventListener('scroll',()=>{if(document.documentElement.classList.contains('keyboard-pinned'))soon();},{passive:true});
  box.addEventListener('blur',()=>setTimeout(pin,150));
 })();
+
+// Home Screen app on iOS: once the keyboard has been up, WebKit leaves the page shorter than the screen by the status
+// bar's height until the app is closed (WebKit bug 313800; on her iPhone 797 of 844 after the keyboard). Hiding and
+// showing the app to make it measure again does not help on iOS 27. The strip below shows the page's paper
+// (server-link.css), and the home indicator sits in it, so while the page is short the bottom bar drops the room it
+// keeps for the indicator (html.vp-short) and the chat takes that room back.
+(()=>{
+ const root=document.documentElement;
+ const homeApp=()=>root.classList.contains('home-app');
+ const typing=()=>{const a=document.activeElement;return !!a&&a!==document.body&&!!a.matches?.('textarea,input,select,[contenteditable="true"]');};
+ let timers=[];
+ const check=()=>{
+  if(!homeApp())return;
+  if(!typing()){
+   const gap=screen.height-innerHeight,portrait=innerHeight>innerWidth;
+   const short=portrait&&gap>=20&&gap<=120;
+   if(short!==root.classList.contains('vp-short')){root.classList.toggle('vp-short',short);if(typeof fitChatViewport==='function')fitChatViewport();}
+  }
+ };
+ const soon=(...ms)=>{timers.forEach(clearTimeout);timers=ms.map(t=>setTimeout(check,t));};
+ soon(300);
+ addEventListener('resize',()=>soon(150,500,1200));
+ window.visualViewport?.addEventListener('resize',()=>soon(150,500,1200));
+ document.addEventListener('focusout',()=>soon(150,500,1200,2500));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)soon(300,1000);});
+ addEventListener('pageshow',()=>soon(300,1000));
+})();
