@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { createStore } from '../store.mjs';
 import { createEngine } from '../rounds.mjs';
-import { prepareWorkspaces } from '../prompts.mjs';
+import { prepareWorkspaces, himSchemaFor } from '../prompts.mjs';
 import { createFakeRuntime } from '../fake-runtime.mjs';
 import { tempConfig, quiet } from './helpers.mjs';
 
@@ -100,6 +100,40 @@ test('a word photo is kept with his side', async () => {
   const [photo] = store.get('wordPhotos');
   assert.equal(photo.side, 'there');
   assert.equal(photo.text, '給水塔の影が長い。');
+  engine.stop();
+});
+
+test('his inner voice is written first, kept for the turn and tied to the messages it led to', async () => {
+  const { store, engine } = setup({
+    script: async request => request.workspace.endsWith('world')
+      ? { structured: { happening: '' } }
+      : { structured: { inner_voice: '  考えがまとまらない。  ', messages: ['一つ目', '二つ目'], status: { side: 'here', place: '研究室', doing: '整理', until: '20:00' } } },
+  });
+  for (const schema of [himSchemaFor(false), himSchemaFor(true)]) {
+    assert.equal(Object.keys(schema.properties)[0], 'inner_voice', 'first in the JSON, so it is written before the rest');
+    assert.equal(schema.required[0], 'inner_voice');
+    assert.equal(Object.keys(schema.properties).sort()[0], 'inner_voice', 'first in alphabetical order too');
+  }
+  engine.runNow('heartbeat');
+  await engine.idle();
+  const [voice] = store.get('voices');
+  assert.equal(voice.text, '考えがまとまらない。');
+  assert.equal(voice.kind, 'heartbeat');
+  assert.equal(voice.place, '研究室');
+  assert.deepEqual(voice.messageIds, store.get('messages').map(m => m.id));
+  assert.equal(voice.messageIds.length, 2);
+  engine.stop();
+});
+
+test('a turn without an inner voice keeps none', async () => {
+  const { store, engine } = setup({
+    script: async request => request.workspace.endsWith('world')
+      ? { structured: { happening: '' } }
+      : { structured: { messages: ['はい'], status: { side: 'here', place: '部屋', doing: '休む', until: '20:00' } } },
+  });
+  engine.runNow('heartbeat'); await engine.idle();
+  assert.equal(store.get('voices').length, 0);
+  assert.equal(store.get('messages').length, 1);
   engine.stop();
 });
 

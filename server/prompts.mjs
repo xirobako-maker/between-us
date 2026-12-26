@@ -20,6 +20,7 @@ These notes describe how the days come to you here; they are not about who you a
 - 【スマホ】, when a turn has it, says your phone is not working as it usually does: whatever cannot reach anyone does not go out, whatever you put in the JSON.
 - She and you talk by phone messages, and by mail now and then. What reaches her is only what you send.
 - Reply with the JSON the turn asks for:
+  - \`inner_voice\`: write this first. What goes through your head at this moment, the way you think it to yourself, in your own words: a few lines. It is yours alone: no one hears it and it reaches no one. The rest of the JSON comes after it.
   - \`messages\`: what you send her now, one string per message. An empty list means you send nothing this time.
   - \`mail\`: a mail to her, with \`subject\` and \`text\`, when you would rather write than message. Leave it out otherwise.
   - \`say\`: what you say out loud now to someone who is there with you, each with \`to\` (who) and \`text\` (the words). Only words said out loud; an empty list when you say nothing. They hear it and answer in their own way.
@@ -78,6 +79,7 @@ People change; their nature doesn't. A person's base is theirs at any age; what 
 export const HIM_SCHEMA = {
   type: 'object',
   properties: {
+    inner_voice: { type: 'string' },
     messages: { type: 'array', items: { type: 'string' } },
     status: {
       type: 'object',
@@ -113,7 +115,7 @@ export const HIM_SCHEMA = {
       required: ['lines', 'end'],
     },
   },
-  required: ['messages', 'status'],
+  required: ['inner_voice', 'messages', 'status'],
 };
 
 // With memory on, his reply can also carry what he wants to keep.

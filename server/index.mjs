@@ -82,7 +82,7 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
     const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of clients) res.write(chunk);
   };
-  for (const event of ['message', 'presence', 'word-photo', 'round', 'mail', 'world', 'meeting']) engine.events.on(event, data => broadcast(event, data));
+  for (const event of ['message', 'presence', 'word-photo', 'voice', 'round', 'mail', 'world', 'meeting']) engine.events.on(event, data => broadcast(event, data));
   const ping = setInterval(() => broadcast('ping', Date.now()), 25_000);
   ping.unref();
 
@@ -121,6 +121,7 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
         // What he wrote while his phone reached nothing never reached her.
         presence: store.get('presence').filter(p => !p.hidden).slice(-500),
         wordPhotos: store.get('wordPhotos').filter(p => !p.hidden),
+        voices: store.get('voices').filter(v => !v.hidden).slice(-500),
         mails: engine.mailsForHer(),
         world: engine.worldForHer(),
         meetings: engine.meetingsForHer(),

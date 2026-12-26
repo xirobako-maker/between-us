@@ -35,7 +35,10 @@ test('without a password (local): state, sending and live events work', async ()
   assert.deepEqual(state.messages.map(m => m.role), ['user', 'assistant']);
   assert.equal(state.messages[0].id, 'client-0001');
   assert.equal(state.presence.length, 1);
+  assert.equal(state.voices.length, 1);
+  assert.deepEqual(state.voices[0].messageIds, [state.messages[1].id]);
   const stream = events.join('');
+  assert.match(stream, /event: voice\ndata: .*テストの心の声/);
   assert.match(stream, /event: hello/);
   assert.match(stream, /event: message\ndata: .*もしもし/);
   assert.match(stream, /event: presence/);

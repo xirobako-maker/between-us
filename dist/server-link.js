@@ -78,6 +78,7 @@ function open(){
  source.addEventListener('message',e=>addLive(JSON.parse(e.data)));
  source.addEventListener('presence',e=>{try{window.betweenPresence?.restore([JSON.parse(e.data)]);}catch{}});
  source.addEventListener('word-photo',e=>{try{window.betweenWordPhotos?.restore([JSON.parse(e.data)]);}catch{}});
+ source.addEventListener('voice',e=>{try{window.betweenVoices?.add(JSON.parse(e.data));}catch{}});
  source.addEventListener('world',e=>{try{window.betweenPresence?.setWorld(JSON.parse(e.data));}catch{}});
  source.addEventListener('mail',e=>{try{const m=JSON.parse(e.data);setMails([...mails.filter(x=>x.id!==m.id),m]);}catch{}});
  source.addEventListener('meeting',e=>{try{window.betweenMeetings?.update(JSON.parse(e.data));}catch{}});
@@ -95,6 +96,7 @@ async function refresh(){
  syncMessages(state.messages||[]);
  try{window.betweenPresence?.restore(state.presence||[],{replace:true});}catch{}
  try{window.betweenWordPhotos?.restore(state.wordPhotos||[],{replace:true});}catch{}
+ try{window.betweenVoices?.set(state.voices||[]);}catch{}
  try{if(Array.isArray(state.world))window.betweenPresence?.setWorld(state.world,{replace:true});}catch{}
  setMails(state.mails||[]);
  try{window.betweenMeetings?.set(state.meetings||[],{link:state.link});window.betweenMeetings?.setRunning(Boolean(state.running));}catch{}

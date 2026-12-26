@@ -26,6 +26,7 @@ export function createFakeRuntime({ script, delayMs = 0 } = {}) {
         return {
           conversationId,
           structured: {
+            inner_voice: `（テストの心の声 ${n}）`,
             messages: [],
             status: { side: 'here', place: 'テストの場所', doing: `彼女と会っている ${n}`, until: '23:59', phone: 'away' },
             ...(request.prompt.includes('【相見の誘い】') ? { invitation_reply: { accept: true, words: '（テスト：いいよ）' } } : {}),
@@ -35,11 +36,12 @@ export function createFakeRuntime({ script, delayMs = 0 } = {}) {
       }
       const hasMessage = request.prompt.includes('【彼女から】\n');
       if (hasMessage) {
-        return { conversationId, structured: { messages: [`（テスト応答 ${n}）`], status: { side: 'here', place: 'テストの場所', doing: `テスト ${n}`, until: '23:59' } } };
+        return { conversationId, structured: { inner_voice: `（テストの心の声 ${n}）`, messages: [`（テスト応答 ${n}）`], status: { side: 'here', place: 'テストの場所', doing: `テスト ${n}`, until: '23:59' } } };
       }
       return {
         conversationId,
         structured: {
+          inner_voice: `（テストの心の声 ${n}）`,
           messages: [],
           status: { side: 'there', place: 'テストの向こう側', doing: `テスト ${n}`, until: '23:59' },
           word_photo: { place: 'テストの向こう側', text: `（テスト用の文字写真 ${n}）` },

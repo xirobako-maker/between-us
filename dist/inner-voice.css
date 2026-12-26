@@ -1,0 +1,32 @@
+/* His inner voice, one card a turn (inner-voice.js): the same paper as the word photos, with his face on it. */
+.voice-dialog{width:min(400px,calc(100% - 24px));padding:16px 16px 14px;max-height:calc(100svh - 40px);overflow:auto}
+.voice-top{display:flex;justify-content:space-between;align-items:center;font-size:max(var(--font-min, 8px), round(nearest, calc((10px) * var(--type-scale, 1)), 4px), round(nearest, calc((10px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));letter-spacing:.08em;color:var(--frame);margin-bottom:12px}
+.voice-close{padding:8px;min-height:40px;background:none;border:0;outline-offset:-4px;font-size:max(var(--font-min, 8px), round(nearest, calc((12px) * var(--type-scale, 1)), 4px), round(nearest, calc((12px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)))}
+.voice-card:focus{outline:none}
+.voice-card{position:relative;margin:0;padding:18px 18px 14px;background:#f7f7f4;border:.6px solid var(--frame);box-shadow:3px 4px 0 #e2e3df}
+.voice-card.is-there:before{content:'';position:absolute;left:-2px;top:-2px;width:5px;height:5px;border-radius:50%;background:var(--blue)}
+.voice-head{display:flex;align-items:center;gap:10px}
+.voice-face{position:relative;flex:none;width:34px;height:34px;margin-right:2px}
+.voice-face img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
+/* The blue of the card: the same orbit as his portrait at the top of the chat. */
+.voice-face:before{content:'';position:absolute;inset:-4px;border:.65px solid var(--blue);border-left-color:transparent;border-bottom-color:transparent;border-radius:50%;transform:rotate(14deg)}
+.voice-face:after{content:'';position:absolute;width:3px;height:3px;right:-4px;top:18px;border-radius:50%;background:var(--blue)}
+.voice-head div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.voice-head b{font-weight:400;font-family:Georgia,'Songti SC',SimSun,serif;font-size:max(var(--font-min, 8px), round(nearest, calc((13px) * var(--type-scale, 1)), 4px), round(nearest, calc((13px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)))}
+.voice-head span{font-size:max(var(--font-min, 8px), round(nearest, calc((8px) * var(--type-scale, 1)), 4px), round(nearest, calc((8px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));letter-spacing:.12em;color:var(--blue)}
+.voice-text{margin:16px 0 0;font-family:Georgia,'Hiragino Mincho ProN','Songti SC',SimSun,serif;font-size:max(var(--font-min, 8px), round(nearest, calc((15px) * var(--type-scale, 1)), 4px), round(nearest, calc((15px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));line-height:2;white-space:pre-wrap;overflow-wrap:anywhere}
+.voice-empty{margin:16px 0 4px;font-size:max(var(--font-min, 8px), round(nearest, calc((12px) * var(--type-scale, 1)), 4px), round(nearest, calc((12px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));line-height:1.8;color:var(--frame)}
+.voice-caption{display:flex;justify-content:space-between;gap:10px;margin-top:16px;padding-top:9px;border-top:.5px solid var(--guide);font-size:max(var(--font-min, 8px), round(nearest, calc((10px) * var(--type-scale, 1)), 4px), round(nearest, calc((10px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)));color:#6a7861}
+.voice-place{min-width:0;overflow-wrap:anywhere}
+.voice-place b{font-weight:400}
+.voice-card.is-there .voice-place b{color:var(--blue)}
+.voice-caption time{flex:none}
+.voice-nav{display:flex;justify-content:space-between;margin-top:12px}
+.voice-nav button{min-height:40px;padding:8px 4px;background:none;border:0;font-size:max(var(--font-min, 8px), round(nearest, calc((12px) * var(--type-scale, 1)), 4px), round(nearest, calc((12px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)))}
+.voice-nav button:disabled{opacity:.35}
+/* Beside his messages, an avatar with a card behind it can be tapped. */
+.message-avatar.has-voice{cursor:pointer}
+.message-avatar.has-voice:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+/* While a card is open, the strip iOS leaves below a short page (server-link.js) takes the dimmed colour of the backdrop
+   (style.css: #272b3055 over the paper) instead of showing the paper as a white bar. Any open dialog. */
+html.home-app:has(dialog[open]){background:color-mix(in srgb,var(--paper) 67%,#272b30)}

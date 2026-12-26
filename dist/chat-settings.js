@@ -115,7 +115,8 @@ $('#menu-copy').addEventListener('click',async()=>{if(!selectedMessage)return;tr
 $('#menu-edit').addEventListener('click',()=>{if(selectedMessage)startEdit(selectedMessage);$('#message-menu').close();});
 $('#menu-delete').addEventListener('click',()=>{if(!selectedMessage)return;const e=selectedMessage,previous=entries.map(x=>({...x}));if(writeEntries(entries.filter(x=>x.id!==e.id))){rememberUndo(previous);if(editingId===e.id)cancelEdit();renderEntries();toast('已移除，可在设置中撤销。');}$('#message-menu').close();});
 function openProfile(){ $('#partner-name').value=prefs.partnerName;$('#self-name').value=prefs.selfName;$('#profile-dialog').showModal(); }
-['#open-profile','#profile-more','#profile-settings'].forEach(selector=>$(selector).addEventListener('click',openProfile));
+// The avatar at the top opens his inner voice (inner-voice.js); names and avatars are under ··· and in settings.
+['#profile-more','#profile-settings'].forEach(selector=>$(selector).addEventListener('click',openProfile));
 $('.profile-close').addEventListener('click',()=>$('#profile-dialog').close());
 $('#profile-form').addEventListener('submit',event=>{event.preventDefault();prefs=cleanPrefs({...prefs,partnerName:$('#partner-name').value,selfName:$('#self-name').value});savePrefs();updateIdentity();renderEntries();$('#profile-dialog').close();toast('称呼已记住。');});
 document.querySelector('[data-chat-home]').addEventListener('click',()=>navigate('home'));

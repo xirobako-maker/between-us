@@ -54,7 +54,10 @@ export function cleanHimOutput(raw) {
   const send = toWhom(raw.send).filter(x => !/^(彼女|あなた|君|her)$/i.test(x.to));
   const m = raw.mail && typeof raw.mail === 'object' ? raw.mail : null;
   const mail = m && clip(m.text, 8000) ? { subject: clip(m.subject, 120), text: clip(m.text, 8000) } : null;
-  return { messages, status, wordPhoto, keep, say, send, mail, ...cleanMeetingOutput(raw) };
+  // What went through his head this turn, written first (the name sorts first too, in case the model writes the fields
+  // in alphabetical order). She sees it in the app; no one in his world does.
+  const voice = clip(raw.inner_voice, 3000);
+  return { voice, messages, status, wordPhoto, keep, say, send, mail, ...cleanMeetingOutput(raw) };
 }
 
 // How long the people there carry it (1–10), when the world gave it.
@@ -469,10 +472,17 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         if (!hidden) events.emit('word-photo', photo);
       }
       const dropped = hidden ? out.messages.length + (out.mail ? 1 : 0) : 0;
+      // His inner voice for this turn, tied to the messages it led to, so a tap on one of them finds it. Before them, so it is there when they arrive.
+      const messageIds = hidden ? [] : out.messages.map(() => newId());
+      if (out.voice) {
+        const voice = { id: newId(), at: new Date().toISOString(), kind, side: out.status?.side || store.get('presence').at(-1)?.side || 'here', place: out.status?.place || store.get('presence').at(-1)?.place || '', text: out.voice, messageIds, ...(hidden ? { hidden: true } : {}) };
+        store.update('voices', list => [...list, voice].slice(-2000));
+        if (!hidden) events.emit('voice', voice);
+      }
       if (!hidden) {
         for (const [i, text] of out.messages.entries()) {
           if (i) await delay(Math.min(4000, 700 + text.length * 35));
-          const message = { id: newId(), role: 'assistant', text, date: new Date().toISOString() };
+          const message = { id: messageIds[i], role: 'assistant', text, date: new Date().toISOString() };
           store.update('messages', list => [...list, message]);
           events.emit('message', message);
         }

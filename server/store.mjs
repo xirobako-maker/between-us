@@ -8,6 +8,7 @@ const DEFAULTS = {
   messages: [], // {id, role:'user'|'assistant', text, date}
   presence: [], // {side, place, doing, at, until}
   wordPhotos: [], // {id, side, place, text, at}
+  voices: [], // his inner voice, one a turn: {id, at, kind, side, place, text, messageIds, hidden?}; the last 2000
   worldLog: [], // {id, at, kind:'around'|'offstage'|'said'|'sent'|'to_him', who?, to?, from?, text, toHim?, importance?, deliveredAt}; the last 1000
   worldArchive: [], // older world lines, moved out of worldLog, still remembered (world-memory.mjs)
   worldVectors: { model: '', dims: 0, floor: null, vectors: {} }, // id → int8 vector in base64 (world-memory.mjs)

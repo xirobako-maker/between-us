@@ -123,7 +123,7 @@ test('across: his phone reaches nothing, then only her once he is through his fi
   let worldSays = { link: 'cut' };
   const { store, engine, calls } = setup({
     world: () => worldSays,
-    him: (p, n) => ({ messages: [`メッセージ${n}`], mail: { subject: 's', text: `メール${n}` }, send: [{ to: '教授', text: '連絡' }], status: status({ side: 'there', place: '地下道' }), word_photo: { place: '地下道', text: '暗い' } }),
+    him: (p, n) => ({ inner_voice: `心の声${n}`, messages: [`メッセージ${n}`], mail: { subject: 's', text: `メール${n}` }, send: [{ to: '教授', text: '連絡' }], status: status({ side: 'there', place: '地下道' }), word_photo: { place: '地下道', text: '暗い' } }),
   });
   engine.runNow('heartbeat'); await engine.idle();
   assert.equal(engine.link, 'cut');
@@ -134,6 +134,8 @@ test('across: his phone reaches nothing, then only her once he is through his fi
   engine.addUserMessage('どこにいるの'); await wait(100); await engine.idle();
   assert.equal(calls('him').length, 1, 'her message does not start a turn');
   assert.ok(store.get('presence').at(-1).hidden && store.get('wordPhotos').at(-1).hidden, 'kept for him, hidden from her page');
+  assert.ok(store.get('voices').at(-1).hidden, 'his inner voice while across is hidden from her page too');
+  assert.deepEqual(store.get('voices').at(-1).messageIds, []);
   worldSays = { link: 'her', to_him: [{ time: '', from: '教授', text: '届くはずのない連絡', waits: false }] };
   engine.runNow('heartbeat'); await engine.idle();
   engine.stop();
@@ -200,11 +202,13 @@ test('the page: mail can be read, sent and marked read; what he wrote while acro
   const { store } = app;
   store.update('mails', () => [{ id: 'mail-00000001', from: '病院', to: 'her', subject: 'ご連絡', text: '本文', date: new Date().toISOString(), sentAt: new Date().toISOString(), readAt: null }]);
   store.update('presence', () => [{ side: 'here', place: '自宅', doing: '読書', at: new Date().toISOString() }, { side: 'there', place: '地下道', doing: '走る', at: new Date().toISOString(), hidden: true }]);
+  store.update('voices', () => [{ id: 'v1', at: new Date().toISOString(), kind: 'reply', side: 'here', place: '自宅', text: '見える', messageIds: [] }, { id: 'v2', at: new Date().toISOString(), kind: 'heartbeat', side: 'there', place: '地下道', text: '見えない', messageIds: [], hidden: true }]);
   const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try {
     const state = await (await fetch(base + '/api/state')).json();
     assert.equal(state.presence.length, 1);
     assert.equal(state.mails.length, 1);
+    assert.deepEqual(state.voices.map(v => v.id), ['v1']);
     assert.equal((await post('/api/mail', { to: '病院', subject: 'Re: ご連絡', text: '伺います。', id: 'client-mail-01' })).status, 200);
     assert.equal((await post('/api/mail', { to: '誰か', text: 'x' })).status, 400);
     assert.equal((await (await post('/api/mail/read', { ids: ['mail-00000001'] })).json()).marked, 1);
