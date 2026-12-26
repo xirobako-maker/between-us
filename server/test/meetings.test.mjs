@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createStore } from '../store.mjs';
 import { createEngine, cleanHimOutput } from '../rounds.mjs';
 import { prepareWorkspaces } from '../prompts.mjs';
-import { cleanNarration, narratorTurn } from '../meetings.mjs';
+import { meetingForHer } from '../meetings.mjs';
 import { createFakeRuntime } from '../fake-runtime.mjs';
 import { createServer } from '../index.mjs';
 import { tempConfig, quiet } from './helpers.mjs';
@@ -13,14 +13,13 @@ const EMPTY_WORLD = { around: [], offstage: [], to_him: [], to_her: [], later: [
 const status = (extra = {}) => ({ side: 'here', place: '研究室', doing: '録音の整理', until: '23:00', phone: 'free', ...extra });
 const say = (...texts) => ({ lines: texts.map(text => ({ kind: 'say', text })), end: false });
 
-// him: (prompt, n) => partial answer of his; world: (prompt, n) => partial world answer; narrator: (prompt, n) => structured.
-function setup({ him = () => ({}), world = () => ({}), narrator = () => ({ parts: [{ kind: 'narration', text: '店里很安静。' }, { kind: 'line', n: 1 }] }), config: overrides } = {}) {
+// him: (prompt, n) => partial answer of his; world: (prompt, n) => partial world answer.
+function setup({ him = () => ({}), world = () => ({}), config: overrides } = {}) {
   const config = tempConfig({ tickMs: 60_000, meetWorldEveryMs: 60 * 60_000, ...overrides });
   const store = createStore(config.dataDir);
-  let h = 0, w = 0, r = 0;
+  let h = 0, w = 0;
   const runtime = createFakeRuntime({
     script: async request => {
-      if (request.workspace.endsWith('narrator')) return { conversationId: 'n', structured: narrator(request.prompt, ++r) };
       if (request.workspace.endsWith('world')) return { conversationId: 'w', structured: { ...EMPTY_WORLD, ...world(request.prompt, ++w) } };
       return { conversationId: 'h', structured: { messages: [], status: status(), ...him(request.prompt, ++h) } };
     },
@@ -29,7 +28,7 @@ function setup({ him = () => ({}), world = () => ({}), narrator = () => ({ parts
   const engine = createEngine({ config, store, runtime, workspaces: prepareWorkspaces(config), log: quiet, delay: async () => {} });
   engine.events.on('meeting', m => events.push(m));
   const calls = side => runtime.calls.filter(c => c.workspace.endsWith(side));
-  const settle = async () => { await wait(60); await engine.idle(); await engine.narrated(); await wait(10); await engine.idle(); await engine.narrated(); };
+  const settle = async () => { await wait(60); await engine.idle(); await wait(10); await engine.idle(); };
   return { config, store, runtime, engine, calls, events, settle };
 }
 
@@ -46,15 +45,24 @@ test('his answer about meeting is checked: a bad reply, empty lines and quotes a
   assert.equal(cleanHimOutput({ messages: [], status: status() }).meeting, null);
 });
 
-test('the narration keeps every spoken line once and in order, and stays short', () => {
-  const parts = cleanNarration({ parts: [{ kind: 'line', n: 2 }, { kind: 'narration', text: '他把杯子推过来。' }, { kind: 'line', n: 1 }, { kind: 'line', n: 1 }, { kind: 'narration', text: '' }] }, 3);
-  assert.deepEqual(parts, [{ narration: '他把杯子推过来。' }, { line: 1 }, { line: 2 }, { line: 3 }]);
-  assert.equal(cleanNarration({ nope: true }, 2), null);
-  const prompt = narratorTurn({ now: new Date('2026-12-25T07:00:00Z'), tz: 'Asia/Tokyo', meeting: { place: '喫茶 桂', scene: 'コーヒー' }, herLines: [{ text: '坐下' }], around: ['16:00 店員が水を置いた。'], lines: [{ kind: 'do', text: '車椅子を寄せる' }, { kind: 'say', text: '来たか' }] });
-  for (const part of ['【場所】喫茶 桂（コーヒー）', '16:00 店員が水を置いた。', '【彼女が書いたこと】', '坐下', '（している）車椅子を寄せる', '1「来たか」']) assert.ok(prompt.includes(part), part);
+test('her page gets his stretch as he wrote it, after what the people there did, without clock times; an old narrated stretch keeps its narration', () => {
+  const lines = [{ kind: 'do', text: '車椅子を寄せる' }, { kind: 'say', text: '来たか' }];
+  const m = {
+    id: 'm', from: 'her', status: 'on', place: '喫茶 桂', at: 'x', createdAt: 'x', himKnows: 'on', himSeenUntil: 'x', narratorConversation: 'n',
+    entries: [
+      { id: 'a', at: 'x', who: 'him', lines, around: ['16:00 店員が水を置いた。', '9:05  '] },
+      { id: 'b', at: 'x', who: 'him', lines, around: [] },
+      { id: 'c', at: 'x', who: 'him', lines, around: ['16:10 窓際の客が帰った。'], parts: [{ narration: '店里很安静。' }, { line: 1 }], narrating: false },
+    ],
+  };
+  const her = meetingForHer(m);
+  assert.deepEqual(her.entries[0], { id: 'a', at: 'x', who: 'him', lines, around: ['店員が水を置いた。'] });
+  assert.deepEqual(her.entries[1], { id: 'b', at: 'x', who: 'him', lines });
+  assert.deepEqual(her.entries[2], { id: 'c', at: 'x', who: 'him', lines, parts: [{ narration: '店里很安静。' }, { line: 1 }] });
+  for (const key of ['himKnows', 'himSeenUntil', 'narratorConversation']) assert.ok(!(key in her), `${key} stays on the server`);
 });
 
-test('her invitation reaches him; he says yes for now and the meeting begins with his first stretch, narrated', async () => {
+test('her invitation reaches him; he says yes for now and the meeting begins with his first stretch', async () => {
   const { store, engine, calls, events, settle } = setup({
     him: (p, n) => (n === 1 ? { invitation_reply: { accept: true, words: 'いいよ。' }, meeting: { lines: [{ kind: 'do', text: '入口の段差を確かめる' }, { kind: 'say', text: '来たか。' }], end: false } } : {}),
   });
@@ -67,12 +75,11 @@ test('her invitation reaches him; he says yes for now and the meeting begins wit
   assert.equal(meeting.status, 'on');
   assert.equal(meeting.reply.text, 'いいよ。');
   assert.equal(meeting.entries.length, 1);
-  assert.deepEqual(meeting.entries[0].parts, [{ narration: '店里很安静。' }, { line: 1 }]);
-  assert.equal(meeting.entries[0].narrating, false);
-  assert.ok(calls('narrator')[0].prompt.includes('（相見のはじまり）'));
-  assert.ok(calls('narrator')[0].prompt.includes('1「来たか。」'));
+  assert.deepEqual(meeting.entries[0].lines, [{ kind: 'do', text: '入口の段差を確かめる' }, { kind: 'say', text: '来たか。' }]);
+  assert.ok(!('parts' in meeting.entries[0]) && !('narrating' in meeting.entries[0]));
+  assert.ok(calls('him')[0].prompt.includes('【相見の誘い】'));
   const last = events.at(-1);
-  assert.equal(last.entries[0].parts.length, 2);
+  assert.deepEqual(last.entries[0].lines, meeting.entries[0].lines);
   for (const key of ['himKnows', 'himSeenUntil', 'narratorConversation']) assert.ok(!(key in last), `${key} stays on the server`);
   assert.ok(!('around' in last.entries[0]));
   // The people there heard him; her page sees it in the meeting, not in the world timeline.
@@ -106,10 +113,10 @@ test('what she writes in the meeting becomes his next stretch, without a world s
   engine.stop();
 });
 
-test('in a meeting the world steps first when its last step was a while ago, and it is told she is there', async () => {
-  const { engine, calls, settle } = setup({
+test('in a meeting the world steps first when its last step was a while ago, and it is told she is there; what the people there did reaches her page before his stretch', async () => {
+  const { store, engine, calls, events, settle } = setup({
     config: { meetWorldEveryMs: 0 },
-    him: (p, n) => (n === 1 ? { invitation_reply: { accept: true, words: '' } } : {}),
+    him: (p, n) => (n === 1 ? { invitation_reply: { accept: true, words: '' } } : { meeting: say('どうぞ。') }),
     world: () => ({ around: [{ time: '', who: '店員', text: '店員が水を二つ置いた。', toHim: false }] }),
   });
   const m = engine.inviteHim({ place: '喫茶店', words: '会おう' });
@@ -120,6 +127,11 @@ test('in a meeting the world steps first when its last step was a while ago, and
   assert.ok(worldPrompt.includes('【相見】彼女がいま彼と一緒にいる（喫茶店、'));
   assert.ok(worldPrompt.includes('水を飲む'));
   assert.ok(calls('him')[1].prompt.includes('店員が水を二つ置いた。'));
+  const stretch = store.get('meetings')[0].entries.find(e => e.who === 'him');
+  assert.match(stretch.around[0], /^\d{2}:\d{2} 店員が水を二つ置いた。$/);
+  const shown = events.at(-1).entries.find(e => e.who === 'him');
+  assert.deepEqual(shown.around, ['店員が水を二つ置いた。']);
+  assert.deepEqual(shown.lines, [{ kind: 'say', text: 'どうぞ。' }]);
   engine.stop();
 });
 
@@ -155,7 +167,8 @@ test('his invitation: she declines and he is told once; a later one she accepts 
 
 test('a meeting she goes quiet in ends after a while, and he is told at once even with his phone away', async () => {
   const { store, engine, calls, settle } = setup({
-    config: { meetIdleMs: 50, heartbeat: true },
+    // worldEveryMs: 0: the world's own step after a quiet while would come first and push his turn 1.5 s on.
+    config: { meetIdleMs: 50, heartbeat: true, worldEveryMs: 0 },
     him: (p, n) => (n === 1 ? { invitation_reply: { accept: true, words: '' }, status: status({ phone: 'away', until: '23:59' }) } : {}),
   });
   engine.inviteHim({ place: '公園', words: '会おう' });
@@ -191,20 +204,6 @@ test('no invitation while he is across, or while one is open; being taken across
   engine.stop();
 });
 
-test('a narrator that fails leaves his lines as they are', async () => {
-  const { store, engine, settle } = setup({
-    him: (p, n) => (n === 1 ? { invitation_reply: { accept: true, words: '' }, meeting: say('よう。') } : {}),
-    narrator: () => { throw new Error('narrator down'); },
-  });
-  engine.inviteHim({ place: '駅', words: '会おう' });
-  await settle();
-  const [entry] = store.get('meetings')[0].entries;
-  assert.equal(entry.narrating, false);
-  assert.equal(entry.parts, undefined);
-  assert.deepEqual(entry.lines, [{ kind: 'say', text: 'よう。' }]);
-  engine.stop();
-});
-
 test('a new conversation of his during a meeting carries the meeting so far', async () => {
   const { store, engine, calls, settle } = setup({
     him: (p, n) => (n === 1 ? { invitation_reply: { accept: true, words: '' }, meeting: say('よう。') } : {}),
@@ -232,7 +231,7 @@ test('the server takes her invitation and her lines, and the state carries the m
     assert.equal((await post('/api/meetings', { place: '' })).status, 400);
     const made = await post('/api/meetings', { place: '駅前', scene: '散歩', words: '会おう' });
     assert.equal(made.body.meeting.status, 'invited');
-    await wait(150); await engine.idle(); await engine.narrated();
+    await wait(150); await engine.idle();
     const state = await fetch(base + '/api/state').then(r => r.json());
     assert.equal(state.meetings[0].status, 'on', 'the fake runtime says yes');
     assert.equal(state.link, 'open');

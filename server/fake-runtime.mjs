@@ -12,12 +12,6 @@ export function createFakeRuntime({ script, delayMs = 0 } = {}) {
       if (delayMs) await new Promise(r => setTimeout(r, delayMs));
       if (script) return script(request, n);
       const isWorld = request.workspace.endsWith('world');
-      if (request.workspace.endsWith('narrator')) {
-        const spoken = (request.prompt.match(/^\d+「/gm) || []).length;
-        const parts = [{ kind: 'narration', text: `（测试旁白 ${n}）` }];
-        for (let k = 1; k <= spoken; k++) parts.push({ kind: 'line', n: k });
-        return { conversationId: request.conversationId || `fake-narrator-${n}`, structured: { parts } };
-      }
       const conversationId = request.conversationId || `fake-${isWorld ? 'world' : 'him'}-${n}`;
       if (isWorld) return { conversationId, structured: { happening: '' } };
       // 「相见」: an invitation is taken up at once; in a meeting he says a line and does something.

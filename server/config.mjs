@@ -32,8 +32,6 @@ export function loadConfig(overrides = {}) {
     webSearch: env.WEB_SEARCH !== 'off',
     modelHim: env.MODEL_HIM ?? 'gemini-4-neon-xhigh',
     modelWorld: env.MODEL_WORLD ?? 'gemini-4-neon-high',
-    // The narrator of 「相见」: a few short lines of Chinese around his stretch.
-    modelNarrator: env.MODEL_NARRATOR ?? env.MODEL_WORLD ?? 'gemini-4-neon-high',
     // A conversation is started afresh once its context passes this many tokens.
     sessionTokens: num(env.SESSION_TOKENS, 200_000),
     runTimeoutMs: num(env.RUN_TIMEOUT_MS, 300_000),

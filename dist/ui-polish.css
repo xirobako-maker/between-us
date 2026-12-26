@@ -65,7 +65,7 @@ html[data-nav-dir=back] .view.entering{--view-x:-18px}
 @keyframes bubble-in{from{opacity:0;transform:translate3d(0,12px,0) scale(.97)}}
 .meet-banner:not([hidden]){animation:rise-in .45s cubic-bezier(.22,1,.36,1) backwards}
 
-/* 相见: a new stretch, her line, or the narration landing on his lines fades up. */
+/* 相见: a new stretch or her line fades up. */
 .meet-stream>.is-new{animation:rise-in .55s cubic-bezier(.22,1,.36,1) backwards}
 
 /* --- Dialogs: the backdrop fades; closing sinks and fades (ui-polish.js waits for it) ---------- */

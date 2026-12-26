@@ -79,7 +79,7 @@ function draw(){
  // In a meeting that is already on screen only the conversation is redrawn: the box she types in stays.
  const on0=active(),form0=body.querySelector('.meet-composer');
  if(on0&&!reading&&form0&&form0.dataset.id===on0.id){
-  // What changed since the last drawing (a new stretch, her line, narration landing on his lines) fades up.
+  // What changed since the last drawing (a new stretch, her line) fades up.
   const old=body.querySelector('.meet-stream'),before=old?[...old.children].map(c=>c.textContent):[];
   const next=stream(on0,true);[...next.children].forEach((c,i)=>{if(c.textContent!==before[i])c.classList.add('is-new');});
   if(old)old.replaceWith(next);
@@ -113,14 +113,16 @@ function invitationRecap(m){
 function stretch(e){
  const box=node('div','meet-him');
  const spoken=e.lines.filter(l=>l.kind==='say');
+ // Stretches from before 12/26 carry the narration written for them then.
  if(e.parts?.length){
   for(const p of e.parts){
    if(p.narration)box.append(node('p','meet-narration',p.narration));
    else if(spoken[p.line-1])box.append(node('p','meet-line',`「${spoken[p.line-1].text}」`));
   }
  }else{
+  // What the people there did since his last stretch, then his stretch as he wrote it.
+  for(const a of e.around||[])box.append(node('p','meet-around',a));
   for(const l of e.lines)box.append(node('p',l.kind==='say'?'meet-line':'meet-do',l.kind==='say'?`「${l.text}」`:l.text));
-  if(e.narrating)box.append(node('span','meet-narrating','旁白落笔中…'));
  }
  return box;
 }

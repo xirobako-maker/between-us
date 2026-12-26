@@ -7,14 +7,14 @@
 //   world     — she wrote a mail to someone here: the world takes a step; he follows only if it reached him.
 //   meet      — she is with him (「相见」, meetings.mjs): she wrote in the meeting, it has just begun, or it has just
 //               ended without him. Her phone rules don't apply: she is in front of him. The world steps first only
-//               when its last step is a while ago; a narrator puts his stretch into short Chinese afterwards.
+//               when its last step is a while ago. Her page shows his stretch as he wrote it.
 // One turn at a time. Whatever arrives during a turn waits for the next one.
 import { EventEmitter } from 'node:events';
 import { newId } from './store.mjs';
 import { himTurn, worldTurn, recapBlock, worldRecordLine, mailLine } from './prompts.mjs';
 import { clampImportance, entryId as entryKey } from './world-memory.mjs';
 import { nextTime, lastTime, validZone, stamp, clock } from './time.mjs';
-import { OPEN, cleanMeetingOutput, cleanNarration, himMeetingBlock, worldMeetingBlock, meetingRecap, narratorTurn, meetingForHer } from './meetings.mjs';
+import { OPEN, cleanMeetingOutput, himMeetingBlock, worldMeetingBlock, meetingRecap, meetingForHer } from './meetings.mjs';
 
 const MIN = 60_000;
 const RECAP_MESSAGES = 40, RECAP_CHARS = 8000;
@@ -99,7 +99,6 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
   const events = new EventEmitter();
   let worldTriedAt = 0; // when the world last stepped on its own (tick), tried or not
   let running = false, stopped = false, replyTimer = null, wakeTimer = null, retryTimer = null, talkTimer = null, mailTimer = null, meetTimer = null, ticker = null, retried = false;
-  let narrating = Promise.resolve();
   const queue = new Set();
   // World lines as the world turn shows them; the memory uses the same.
   const memoryLines = () => { const tz = zone(); return { recordLine: w => worldRecordLine(w, tz), mailLine: m => mailLine(m, tz) }; };
@@ -471,7 +470,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         talkChain,
       });
       for (const [id, status] of shown) updateMeeting(id, m => ({ ...m, himKnows: status, ...(status === 'on' ? { himSeenUntil: herLines.at(-1)?.at || m.himSeenUntil || null } : {}) }));
-      const meetingNote = applyMeeting(out, { now, tz, shownInvite, phone, around: meetingNow ? pendingAround.map(w => `${clock(new Date(w.at), tz)} ${w.text}`) : [], herLines, first: opening });
+      const meetingNote = applyMeeting(out, { now, tz, shownInvite, phone, around: meetingNow ? pendingAround.map(w => `${clock(new Date(w.at), tz)} ${w.text}`) : [] });
       const given = new Set([...pendingAround, ...pendingPhone].map(w => `${w.kind}\0${w.at}\0${w.text}`));
       if (given.size) store.update('worldLog', list => list.map(w => (!w.deliveredAt && given.has(`${w.kind}\0${w.at}\0${w.text}`) ? { ...w, deliveredAt: now.toISOString() } : w)));
       const said = out.say.map(x => ({ at: now.toISOString(), kind: 'said', to: x.to, text: x.text, deliveredAt: now.toISOString() }));
@@ -536,7 +535,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
   }
 
   // What he wrote about meeting, put where it belongs. Returns a few words for the log.
-  function applyMeeting(out, { now, tz, shownInvite, phone, around, herLines, first }) {
+  function applyMeeting(out, { now, tz, shownInvite, phone, around }) {
     const iso = now.toISOString(), notes = [];
     if (shownInvite && out.invitationReply) {
       const { accept, words } = out.invitationReply;
@@ -551,12 +550,10 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     const meeting = activeMeeting();
     const lines = out.meeting?.lines || [];
     if (meeting && lines.length) {
-      const entry = { id: newId(), at: iso, who: 'him', lines, around, narrating: true };
-      const opening = first || !meeting.entries.some(e => e.who === 'him');
+      const entry = { id: newId(), at: iso, who: 'him', lines, around };
       updateMeeting(meeting.id, m => ({ ...m, entries: [...m.entries, entry] }));
       // The people there hear what he says to her.
       appendWorld(lines.filter(l => l.kind === 'say').map(l => ({ at: iso, kind: 'said', to: '彼女', text: l.text, meeting: meeting.id, deliveredAt: iso })));
-      narrate(meeting.id, entry.id, { tz, herLines, first: opening });
       notes.push(`meeting ${lines.length} line(s)`);
     } else if (lines.length) notes.push('meeting lines dropped (no meeting on)');
     if (meeting && out.meeting?.end) { endMeeting(meeting.id, 'him', { himKnows: 'ended' }); notes.push('he ends the meeting'); }
@@ -581,29 +578,6 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     // A meeting that ended without him reaches him now; his own time moves him on again.
     if (m.himKnows && m.himKnows !== 'ended') scheduleMeet(soonMs());
     scheduleWake();
-  }
-
-  // The narrator, one stretch at a time and in order, beside the rounds: her page shows his lines as soon as
-  // they are there and the narration when it comes. If it fails, his lines and what he did stay as they are.
-  function narrate(meetingId, entryId, { tz, herLines, first }) {
-    narrating = narrating.then(async () => {
-      const m = meetings().find(x => x.id === meetingId), e = m?.entries.find(x => x.id === entryId);
-      if (!e) return;
-      let parts = null, conversation = m.narratorConversation || null;
-      try {
-        const result = await runtime.run({
-          workspace: workspaces.narrator, agent: workspaces.narratorAgent, conversationId: conversation,
-          prompt: narratorTurn({ now: new Date(e.at), tz, meeting: m, herLines, around: e.around || [], lines: e.lines, first }),
-          schemaFile: workspaces.narratorSchema, settingsFile: workspaces.settingsFile, model: config.modelNarrator,
-        });
-        parts = cleanNarration(result.structured, e.lines.filter(l => l.kind === 'say').length);
-        conversation = result.conversationId || conversation;
-      } catch (error) {
-        log.warn?.(`[meeting] narration left out: ${error.message}`);
-      }
-      updateMeeting(meetingId, x => ({ ...x, narratorConversation: conversation, entries: x.entries.map(y => (y.id === entryId ? { ...y, narrating: false, ...(parts ? { parts } : {}) } : y)) }));
-    }).catch(() => {});
-    return narrating;
   }
 
   function applyStatus(status, hidden = false) {
@@ -786,10 +760,6 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         const check = () => (!running && !queue.size ? resolve() : setTimeout(check, 20));
         check();
       });
-    },
-    // The narration still being written, for tests and a clean stop.
-    narrated() {
-      return narrating;
     },
   };
 }

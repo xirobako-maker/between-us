@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { stamp, clock, dayKey, gapLabel } from './time.mjs';
-import { NARRATOR_NOTES, NARRATOR_SCHEMA } from './meetings.mjs';
 
 const SIDE_JA = { here: '此岸', there: '彼岸' };
 
@@ -159,7 +158,6 @@ const writeIfChanged = (file, content, mode = 0o600) => {
 
 export const HIM_AGENT = 'matsuyama';
 export const WORLD_AGENT = 'world';
-export const NARRATOR_AGENT = 'narrator';
 
 // One custom agent per folder. excludeDefaultComponents drops Antigravity's own coding-agent prompt
 // and its default tools: the body below is the whole system prompt, and `tools` is the whole tool list.
@@ -183,8 +181,8 @@ function agentFile({ name, description, tools, body }) {
 // the world scripts. Also the shared settings (tools denied once more) and the two schemas.
 export function prepareWorkspaces(config) {
   const root = path.join(config.dataDir, 'agents');
-  const him = path.join(root, 'him'), world = path.join(root, 'world'), narrator = path.join(root, 'narrator');
-  for (const dir of [root, him, world, narrator, ...[him, world, narrator].map(d => path.join(d, '.agents', 'agents'))]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const him = path.join(root, 'him'), world = path.join(root, 'world');
+  for (const dir of [root, him, world, ...[him, world].map(d => path.join(d, '.agents', 'agents'))]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
   const card = fs.readFileSync(config.cardFile, 'utf8').trim();
   const scripts = fs.readFileSync(config.worldFile, 'utf8').trim();
@@ -204,9 +202,6 @@ export function prepareWorkspaces(config) {
     body: `${scripts}\n${WORLD_NOTES}`,
   });
   writeIfChanged(path.join(world, '.agents', 'agents', `${WORLD_AGENT}.md`), worldFile);
-  // The narrator of 「相见」 sees neither the card nor the scripts: only each stretch it is given.
-  const narratorFile = agentFile({ name: NARRATOR_AGENT, description: 'The narrator of 相见', tools: ['finish'], body: NARRATOR_NOTES });
-  writeIfChanged(path.join(narrator, '.agents', 'agents', `${NARRATOR_AGENT}.md`), narratorFile);
 
   const mcpFile = path.join(him, '.agents', 'mcp_config.json'); // earlier layout: no MCP for him any more
   if (fs.existsSync(mcpFile)) fs.rmSync(mcpFile);
@@ -215,14 +210,13 @@ export function prepareWorkspaces(config) {
   const settings = { permissions: { deny, allow: [] } };
   const settingsFile = path.join(root, 'agy-settings.json');
   writeIfChanged(settingsFile, JSON.stringify(settings, null, 1));
-  const himSchema = path.join(root, 'him-schema.json'), worldSchema = path.join(root, 'world-schema.json'), narratorSchema = path.join(root, 'narrator-schema.json');
+  const himSchema = path.join(root, 'him-schema.json'), worldSchema = path.join(root, 'world-schema.json');
   writeIfChanged(himSchema, JSON.stringify(himSchemaFor(withMemory)));
   writeIfChanged(worldSchema, JSON.stringify(WORLD_SCHEMA));
-  writeIfChanged(narratorSchema, JSON.stringify(NARRATOR_SCHEMA));
   // A running agy conversation keeps the agent text it started with, so a changed card or notes start a new one.
   const digest = (...parts) => crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16);
   return {
-    him, world, narrator, settingsFile, himSchema, worldSchema, narratorSchema, himAgent: HIM_AGENT, worldAgent: WORLD_AGENT, narratorAgent: NARRATOR_AGENT,
+    him, world, settingsFile, himSchema, worldSchema, himAgent: HIM_AGENT, worldAgent: WORLD_AGENT,
     himPrompt: digest(himFile, JSON.stringify(himSchemaFor(withMemory))), worldPrompt: digest(worldFile, JSON.stringify(WORLD_SCHEMA)),
   };
 }
