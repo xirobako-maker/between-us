@@ -1,4 +1,4 @@
-// 「相见」: the two of them meeting face to face. She comes through the app to where he is and goes back the same way.
+// 「相见」: the two of them meeting face to face. She comes through the app to where he is and goes back the same way; only he sees and hears her.
 // Either side invites; nothing happens until the other says yes. While they meet, she writes what she says and does,
 // he lives his stretch (words out loud and what he does), and a narrator puts his stretch into a few short lines of
 // Chinese for her. What she wrote is hers and is never narrated over.
@@ -98,10 +98,10 @@ export function himMeetingBlock({ now = new Date(), tz, invite = null, invitePen
   return lines.join('\n');
 }
 
-// The meeting as the world sees it: she is there in person.
+// The meeting as the world sees it: she is there for him alone.
 export function worldMeetingBlock({ tz, meeting, herLines = [] }) {
   if (!meeting) return '';
-  const lines = [`【相見】彼女がいま彼と一緒にいる（${meeting.place}、${clock(new Date(meeting.startedAt), tz)}から）。その場の人には彼女の姿が見え、声に出したことは聞こえる。`];
+  const lines = [`【相見】彼女がいま彼と一緒にいる（${meeting.place}、${clock(new Date(meeting.startedAt), tz)}から）。その場の人には彼女の姿は見えず、声も聞こえない。見えるのは彼で、聞こえるのは彼が声に出したことだけ。`];
   if (herLines.length) lines.push('前回のあなたのターンから彼女が言ったこと、したこと（彼女が書いたとおり。これ以上は書かない）：', ...herLines.map(e => `${clock(new Date(e.at), tz)} ${e.text}`));
   return lines.join('\n');
 }
@@ -143,6 +143,7 @@ How it reads: plain sketch (白描). Sentences mostly of middling length, commas
 
 - Only what someone standing there could see, hear, smell or feel in the air. No feelings, no explaining, no metaphors, no 「仿佛、像是、似乎、感到、意识到」: things and what he does carry the moment.
 - What she wrote is hers and she has already read it: don't retell it, add to it, or give her a look, a gesture, a feeling or a line.
+- She is there for him alone: no one else there sees or hears her. The people around never look at her, speak to her or make room for her.
 - He uses a wheelchair. His movements are as he noted them, no more, told plainly and only as far as they matter: no frame-by-frame breakdown, no anatomy or medical words, no measurements. A small movement that adds nothing can be left out.
 - No stock phrases: 「嘴角勾起」「嘴角微微扬起」「一丝」「不易察觉」「眼中闪过…」「声音里带着…」「这一刻」「话音落下」 and the like. Say the plain thing instead.
 - No parallel structures, and no two sentences in a row opening the same way. No 「不是A，而是B」 or any turn that says the wrong thing first. No em dash 「——」; 「……」 only for something left unfinished, never for mood.

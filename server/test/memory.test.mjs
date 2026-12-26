@@ -74,6 +74,30 @@ test('tidying Ombre answers: real empty-pool and no-match notices, markers strip
   assert.equal(tidyMemories('=== 浮现记忆 ===\n[权重:8.92] [bucket_id:b5ff94752e64]\n（テスト）彼女はケーキが好き。\n👣 Footprint：LLM经hold创建\n\n\n\n[权重:3.1] [bucket_id:c2]\n二つ目'), '（テスト）彼女はケーキが好き。\n\n二つ目');
 });
 
+test('tidying Ombre answers: memories deleted to the archive are dropped whole', () => {
+  // The real shape of a search that also hits archived buckets (12/25).
+  const raw = [
+    '[权重:9.1] [bucket_id:aa11]',
+    '（12月25日（金））喫茶 桂で案内役に会った。',
+    '👣 Footprint：LLM经hold创建',
+    '---',
+    '[query 命中·已删除到档案] [bucket_id:edeb5404cbe0] [状态:已退出日常记忆，原文仍保留]',
+    '（12月25日（金））今まで通りにしててくれと返した。',
+    '↳ 前段 → 90b95fa26ac6',
+    '👣 Footprint：LLM经hold创建 → 删除到档案',
+    '[反思：这条记忆对当下的我有帮助吗？它值得被再次回忆吗？]',
+    '[若决定恢复：trace(bucket_id="edeb5404cbe0", restore=True)]',
+    '---',
+    '[权重:8.0] [bucket_id:bb22]',
+    '二つ目',
+  ].join('\n');
+  const out = tidyMemories(raw);
+  assert.equal(out, '（12月25日（金））喫茶 桂で案内役に会った。\n\n二つ目');
+  assert.doesNotMatch(out, /今まで通り|restore|档案/);
+  // Only archived hits: nothing left.
+  assert.equal(tidyMemories(raw.split('---')[1]), '');
+});
+
 test('his keep field: strings or objects, at most three, empty ones dropped', () => {
   const out = cleanHimOutput({ messages: [], keep: ['一つ目', { title: 'T', content: '二つ目' }, { content: ' ' }, 7, '三つ目', '四つ目'] });
   assert.deepEqual(out.keep, [{ content: '一つ目' }, { title: 'T', content: '二つ目' }, { content: '三つ目' }]);

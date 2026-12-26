@@ -6,10 +6,18 @@ const PROTOCOL = '2025-06-18';
 
 // Ombre's answers carry markers meant for tools ([bucket_id:…], [权重:…], 👣 Footprint lines, section rules).
 // He gets the memories themselves. Empty-pool and no-match notices become nothing.
+// Ombre's searches also return memories that were deleted to its archive, marked as such (with a
+// hint on how to restore them). Deleted is deleted for him: those entries are dropped whole, before
+// the markers that would say so are stripped.
+const ARCHIVED = /已删除到档案|已退出日常记忆|restore\s*=\s*True/;
+
 export function tidyMemories(text) {
   const raw = String(text || '');
   if (/记忆池现在是空的|^没有匹配到|^no (matching )?(memories|results)/im.test(raw) && !/\[bucket_id:/.test(raw)) return '';
   return raw
+    .split(/^---+\s*$/m)
+    .filter(entry => !ARCHIVED.test(entry))
+    .join('\n---\n')
     .split('\n')
     .filter(line => !/^\s*(=== .* ===|👣|---+\s*$)/.test(line))
     .map(line => line.replace(/^(\s*\[[^\]\n]{1,40}\]\s*)+/, '').trimEnd())
