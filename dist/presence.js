@@ -55,12 +55,19 @@ const set=raw=>{
 const clear=()=>{try{localStorage.removeItem(KEY);localStorage.removeItem(LOG);localStorage.removeItem(WORLD);}catch{}changed();};
 // Backup: merge statuses from a file into the log, keep the order by time.
 const validate=list=>{if(list===undefined)return [];if(!Array.isArray(list)||list.length>5000)throw new Error('在场记录备份无效');return list.map(x=>{const v=clean(x);if(!v)throw new Error('在场记录备份无效');return v;});};
-const restore=list=>{
- const incoming=validate(list);if(!incoming.length)return;
- const key=x=>x.at+'|'+x.side+'|'+x.place+'|'+x.doing,seen=new Set(history().map(key));
- const merged=[...history(),...incoming.filter(x=>!seen.has(key(x)))].sort((a,b)=>a.at.localeCompare(b.at)).slice(-LOG_MAX);
+// replace: the server's list is the record, so lines it no longer has go too (a full page keeps the older local lines).
+const restore=(list,{replace=false}={})=>{
+ const incoming=validate(list);if(!incoming.length&&!replace)return;
+ const key=x=>x.at+'|'+x.side+'|'+x.place+'|'+x.doing;
+ const oldest=incoming.reduce((m,x)=>!m||x.at<m?x.at:m,'');
+ const base=replace?(incoming.length>=LOG_MAX?history().filter(x=>x.at<oldest):[]):history(),seen=new Set(base.map(key));
+ const merged=[...base,...incoming.filter(x=>!seen.has(key(x)))].sort((a,b)=>a.at.localeCompare(b.at)).slice(-LOG_MAX);
  const latest=merged[merged.length-1],current=get();
- try{localStorage.setItem(LOG,JSON.stringify(merged));if(!current||latest.at>current.at)localStorage.setItem(KEY,JSON.stringify(latest));}catch{throw new Error('在场记录保存失败，请检查本地空间');}
+ try{
+  localStorage.setItem(LOG,JSON.stringify(merged));
+  if(!latest)localStorage.removeItem(KEY);
+  else if(replace||!current||latest.at>current.at)localStorage.setItem(KEY,JSON.stringify(latest));
+ }catch{throw new Error('在场记录保存失败，请检查本地空间');}
  changed();
 };
 

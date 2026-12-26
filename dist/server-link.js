@@ -93,8 +93,8 @@ function open(){
 async function refresh(){
  const state=await api('/api/state');
  syncMessages(state.messages||[]);
- try{window.betweenPresence?.restore(state.presence||[]);}catch{}
- try{window.betweenWordPhotos?.restore(state.wordPhotos||[]);}catch{}
+ try{window.betweenPresence?.restore(state.presence||[],{replace:true});}catch{}
+ try{window.betweenWordPhotos?.restore(state.wordPhotos||[],{replace:true});}catch{}
  try{if(Array.isArray(state.world))window.betweenPresence?.setWorld(state.world,{replace:true});}catch{}
  setMails(state.mails||[]);
  try{window.betweenMeetings?.set(state.meetings||[],{link:state.link});window.betweenMeetings?.setRunning(Boolean(state.running));}catch{}

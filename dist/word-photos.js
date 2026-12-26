@@ -27,9 +27,10 @@ const add=raw=>{
  if(!save(items))return false;changed();return item;
 };
 const validate=items=>{if(items===undefined)return [];if(!Array.isArray(items)||items.length>5000)throw new Error('文字照片备份无效');return items.map(x=>{const v=clean(x);if(!v)throw new Error('文字照片备份无效');return v;});};
-const restore=items=>{
- const incoming=validate(items);if(!incoming.length)return;
- const have=list(),ids=new Set(have.map(x=>x.id));
+// replace: the server's list is the record, so photos it no longer has go too.
+const restore=(items,{replace=false}={})=>{
+ const incoming=validate(items);if(!incoming.length&&!replace)return;
+ const have=replace?[]:list(),ids=new Set(have.map(x=>x.id));
  const merged=[...have,...incoming.filter(x=>!ids.has(x.id))].sort((a,b)=>a.at.localeCompare(b.at));
  if(!save(merged))throw new Error('文字照片保存失败，请检查本地空间');changed();
 };
