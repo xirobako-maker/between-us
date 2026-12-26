@@ -258,3 +258,54 @@ test('the page sees what reached him, what he said and sent, never what happened
     app.server.close();
   }
 });
+
+test('a world that has not moved for a while takes a step on its own; he follows only if it reached him', async () => {
+  const { store, engine, calls } = setup({ config: { worldEveryMs: 45 * 60_000, tickMs: 60_000 } });
+  const ago = min => new Date(Date.now() - min * 60_000).toISOString();
+  const ahead = min => new Date(Date.now() + min * 60_000).toISOString();
+  store.update('state', s => ({ ...s, worldAt: ago(30), nextWakeAt: ahead(180) }));
+  engine.start(); await wait(30); await engine.idle();
+  assert.equal(calls('world').length, 0, 'thirty minutes is not a while');
+  engine.stop();
+  store.update('state', s => ({ ...s, worldAt: ago(50) }));
+  engine.start(); await wait(30); await engine.idle();
+  assert.equal(calls('world').length, 1, 'fifty minutes is');
+  assert.equal(calls('him').length, 0, 'nothing reached him, so he does not move');
+  assert.ok(Date.now() - new Date(store.get('state').worldAt) < 5000);
+  engine.stop();
+  store.update('state', s => ({ ...s, worldAt: ago(50) }));
+  engine.start(); await wait(30); await engine.idle();
+  assert.equal(calls('world').length, 1, 'not tried again right away');
+  engine.stop();
+});
+
+test('the world steps on its own only when nothing else will move it soon', async () => {
+  const ago = min => new Date(Date.now() - min * 60_000).toISOString();
+  const ahead = min => new Date(Date.now() + min * 60_000).toISOString();
+  {
+    const { store, engine, calls } = setup({ world: () => ({ around: [{ time: '', who: '同僚', text: '研究室の戸を叩いて顔を出す。', toHim: true }] }) });
+    store.update('state', s => ({ ...s, worldAt: ago(60), nextWakeAt: ahead(120) }));
+    engine.start(); await wait(30); await engine.idle(); engine.stop();
+    assert.equal(calls('world').length, 1);
+    assert.equal(calls('him').length, 1, 'someone spoke to him, so it is his turn');
+    assert.match(calls('him')[0].prompt, /研究室の戸を叩いて顔を出す。（あなたに）/);
+  }
+  {
+    const { store, engine, calls } = setup();
+    store.update('state', s => ({ ...s, worldAt: ago(60), nextWakeAt: ahead(5) }));
+    engine.start(); await wait(30); await engine.idle(); engine.stop();
+    assert.equal(calls('world').length, 0, 'his heartbeat is five minutes off: it moves the world then');
+  }
+  {
+    const { store, engine, calls } = setup({ config: { worldEveryMs: 0 } });
+    store.update('state', s => ({ ...s, worldAt: ago(600), nextWakeAt: ahead(120) }));
+    engine.start(); await wait(30); await engine.idle(); engine.stop();
+    assert.equal(calls('world').length, 0, 'turned off');
+  }
+  {
+    const { store, engine, calls } = setup({ config: { heartbeat: false } });
+    store.update('state', s => ({ ...s, worldAt: ago(600) }));
+    engine.start(); await wait(30); await engine.idle(); engine.stop();
+    assert.equal(calls('world').length, 0, 'without heartbeats the world does not move on its own either');
+  }
+});

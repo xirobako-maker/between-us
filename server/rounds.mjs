@@ -97,6 +97,7 @@ export function wakeFromUntil(until, now = new Date(), tz) {
 
 export function createEngine({ config, store, runtime, workspaces, memory = null, worldMemory = null, log = console, delay = ms => new Promise(r => setTimeout(r, ms)) }) {
   const events = new EventEmitter();
+  let worldTriedAt = 0; // when the world last stepped on its own (tick), tried or not
   let running = false, stopped = false, replyTimer = null, wakeTimer = null, retryTimer = null, talkTimer = null, mailTimer = null, meetTimer = null, ticker = null, retried = false;
   let narrating = Promise.resolve();
   const queue = new Set();
@@ -285,7 +286,20 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       store.update('scheduled', list => list.map(l => (ids.has(l.id) ? { ...l, status: 'woke' } : l)));
       log.info?.(`[round] something set for ${coming.map(l => clock(new Date(l.at), zone())).join(', ')} comes to him`);
       enqueue('heartbeat');
+      return;
     }
+    // The world goes on while she and he talk: her messages give him turns but not the world, and each of his turns can
+    // put his next heartbeat (his `until`) hours off. A world that has not stepped for a while takes a step on its own; he
+    // follows only if it reached him (or she is waiting). Not in a meeting, which steps the world itself; not when his
+    // heartbeat is coming soon anyway; after a failed try, not again for a while.
+    if (!config.heartbeat || !config.worldEveryMs || running || queue.size || activeMeeting()) return;
+    const last = state().worldAt, wake = state().nextWakeAt;
+    const stale = !last || now - new Date(last) > config.worldEveryMs;
+    const heartbeatSoon = wake && new Date(wake) - now < Math.min(10 * MIN, config.worldEveryMs / 3);
+    if (!stale || heartbeatSoon || now - worldTriedAt < Math.min(15 * MIN, config.worldEveryMs)) return;
+    worldTriedAt = now;
+    log.info?.(`[round] the world has not moved since ${last ? clock(new Date(last), zone()) : 'the start'}: it takes a step`);
+    enqueue('world');
   }
 
   async function worldStep(now) {

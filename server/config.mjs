@@ -49,6 +49,7 @@ export function loadConfig(overrides = {}) {
     tickMs: num(env.TICK_MS, 30000), // how often mail and things set for later are checked
     meetIdleMs: num(env.MEET_IDLE_MS, 3 * 3600_000), // a meeting she has written nothing in for this long ends
     meetWorldEveryMs: num(env.MEET_WORLD_EVERY_MS, 15 * 60_000), // in a meeting the world steps first when its last step is older
+    worldEveryMs: num(env.WORLD_EVERY_MS, 45 * 60_000), // otherwise, a world that has not stepped for this long takes a step on its own (0: never)
     ombreUrl: (env.OMBRE_URL || '').replace(/\/+$/, ''),
     ombreToken: env.OMBRE_MCP_TOKEN || '',
     ombreDashboardPassword: env.OMBRE_DASHBOARD_PASSWORD || '',
