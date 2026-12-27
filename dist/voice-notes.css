@@ -1,0 +1,26 @@
+/* His voice messages (voice-notes.js): a dashed hairline dial (like the dashed frames on the home page), a voiceprint ruled on a guide line, the time as the page sets
+   its timestamps, a red dot until heard, his words behind a long press. */
+.message-bubble.is-voice{padding-top:8px;padding-bottom:8px}
+.voice-play{display:flex;align-items:center;gap:11px;min-height:32px;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.voice-dial{flex:none;width:30px;height:30px}
+.voice-dial svg{display:block;width:100%;height:100%;overflow:visible}
+.dial-ring{fill:none;stroke:var(--frame);stroke-width:.6;stroke-dasharray:1.4 2.2}
+.dial-arc{fill:none;stroke:var(--blue);stroke-width:1.1;stroke-linecap:round;opacity:0}
+.dial-head{fill:var(--blue);opacity:0}
+.dial-play{fill:none;stroke:var(--ink);stroke-width:.9;stroke-linejoin:round}
+.dial-pause{fill:none;stroke:var(--ink);stroke-width:.9;stroke-linecap:round;display:none}
+.is-playing .dial-arc,.is-playing .dial-head{opacity:1}
+.is-playing .dial-play{display:none}
+.is-playing .dial-pause{display:inline}
+.voice-wave{position:relative;display:flex;align-items:center;gap:2.5px;height:22px;padding:0 1px}
+.voice-wave::before{content:'';position:absolute;left:0;right:0;top:50%;border-top:.5px solid var(--guide)}
+.voice-bar{position:relative;flex:none;width:1.5px;border-radius:1px;background:var(--blue);transition:background-color .12s linear}
+.is-playing .voice-bar{background:var(--faint-blue)}
+.is-playing .voice-bar.is-past{background:var(--blue)}
+.voice-time{min-width:2.6em;font-family:Georgia,'Songti SC',serif;font-size:12px;letter-spacing:.06em;color:#646b62;font-variant-numeric:tabular-nums}
+.voice-unheard{position:absolute;top:calc(50% - 3px);right:-15px;width:6px;height:6px;border-radius:50%;background:#c4594b}
+.message-bubble.is-voice:has(p.voice-words:not([hidden])) .voice-unheard{top:21px}
+.message-bubble p.voice-words{margin-top:8px;padding-top:7px;border-top:.7px dashed #c4c8bf}
+.message-bubble p.voice-words[hidden]{display:none}
+.message-menu button[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){.voice-bar{transition:none}}

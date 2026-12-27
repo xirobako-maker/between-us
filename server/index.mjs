@@ -15,6 +15,7 @@ import { createOmbreReader } from './ombre.mjs';
 import { createPush } from './push.mjs';
 import { createMemory } from './memory.mjs';
 import { createWeather } from './weather.mjs';
+import { createTts } from './tts.mjs';
 import { createWorldMemory, geminiEmbedder } from './world-memory.mjs';
 
 const TYPES = {
@@ -33,14 +34,15 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
   const embed = config.geminiKey ? geminiEmbedder({ apiKey: config.geminiKey, model: config.embedModel, ...(fetchImpl ? { fetchImpl } : {}) }) : null;
   const worldMemory = config.worldMemory ? createWorldMemory({ store, embed, log }) : null;
   const weather = createWeather(config, { log, ...(fetchImpl ? { fetchImpl } : {}) });
-  const engine = createEngine({ config, store, runtime, workspaces, memory, worldMemory, weather, log });
+  const tts = createTts(config, { log, ...(fetchImpl ? { fetchImpl } : {}) });
+  const engine = createEngine({ config, store, runtime, workspaces, memory, worldMemory, weather, tts, log });
   const ombre = createOmbreReader(config);
   const push = createPush({ config, store, log, ...(fetchImpl ? { fetchImpl } : {}) });
   // While her page is open and in front, it says so every half minute; his messages are then not pushed.
   let herLookingUntil = 0;
   engine.events.on('message', message => {
     if (message.role !== 'assistant' || Date.now() < herLookingUntil) return;
-    push.send({ body: message.text, tag: `msg-${message.id}`, url: '/#talk', timestamp: Date.parse(message.date) || Date.now() }).catch(() => {});
+    push.send({ body: message.audio ? `[语音] ${Math.max(1, Math.round(message.audio.ms / 1000))}″` : message.text, tag: `msg-${message.id}`, url: '/#talk', timestamp: Date.parse(message.date) || Date.now() }).catch(() => {});
   });
   // 「相见」: his invitation and his answer to hers are pushed always; what he says in a meeting only while she is not looking.
   const pushedMeeting = new Map(engine.meetingsForHer().map(m => [m.id, { status: m.status, entries: m.entries.length }]));
@@ -116,6 +118,7 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
     if (!authed(req)) return send(res, 401, { error: 'login required' });
     if (req.headers['x-time-zone']) engine.setTimeZone(String(req.headers['x-time-zone']));
     if (route === 'POST /api/logout') return send(res, 200, { ok: true }, { 'Set-Cookie': 'bu_session=; Path=/; Max-Age=0' });
+    if (req.method === 'GET' && url.pathname.startsWith('/api/voice-notes/')) return serveVoiceNote(req, res, url.pathname.slice('/api/voice-notes/'.length));
     if (route === 'GET /api/state') {
       const s = store.get('state');
       return send(res, 200, {
@@ -206,6 +209,26 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
     return send(res, 404, { error: 'not found' });
   }
 
+  // A voice message of his, by its message id. Safari plays audio only from a server that answers byte ranges.
+  function serveVoiceNote(req, res, id) {
+    const message = store.get('messages').find(m => m.id === id && m.role === 'assistant' && m.audio);
+    const file = message && tts.file(id, message.audio.mime);
+    if (!file) return send(res, 404, { error: 'not found' });
+    const size = fs.statSync(file).size;
+    const headers = { 'Content-Type': message.audio.mime || 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=31536000, immutable' };
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
+    if (range && (range[1] || range[2])) {
+      let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      let end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (start >= size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end(); return; }
+      res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+      fs.createReadStream(file, { start, end }).pipe(res);
+      return;
+    }
+    res.writeHead(200, { ...headers, 'Content-Length': size });
+    fs.createReadStream(file).pipe(res);
+  }
+
   function serveStatic(req, res, url) {
     let name;
     try { name = decodeURIComponent(url.pathname); } catch { res.writeHead(400).end(); return; }
@@ -234,7 +257,7 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
     }
   });
   server.on('close', () => { engine.stop(); clearInterval(ping); for (const c of clients) c.end(); });
-  return { server, engine, store, runtime, workspaces, memory, worldMemory };
+  return { server, engine, store, runtime, workspaces, memory, worldMemory, tts };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

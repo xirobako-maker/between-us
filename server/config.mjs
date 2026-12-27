@@ -61,6 +61,19 @@ export function loadConfig(overrides = {}) {
     weatherLat: num(env.WEATHER_LAT, 35.6895),
     weatherLon: num(env.WEATHER_LON, 139.6917),
     weatherZone: env.WEATHER_ZONE || 'Asia/Tokyo',
+    // His voice messages (tts.mjs): '' (off), 'minimax', 'elevenlabs', or 'fake' (a tone, for trying the page).
+    voiceProvider: env.VOICE_PROVIDER || '',
+    voiceSpeed: num(env.VOICE_SPEED, 1),
+    minimaxKey: env.MINIMAX_API_KEY || '',
+    minimaxVoice: env.MINIMAX_VOICE_ID || '',
+    minimaxModel: env.MINIMAX_MODEL || 'speech-2.8-hd',
+    minimaxBase: (env.MINIMAX_BASE || 'https://api.minimax.io').replace(/\/+$/, ''),
+    elevenKey: env.ELEVENLABS_API_KEY || '',
+    elevenVoice: env.ELEVENLABS_VOICE_ID || '',
+    elevenModel: env.ELEVENLABS_MODEL || 'eleven_v4',
+    elevenStability: num(env.ELEVENLABS_STABILITY, 0.5),
+    elevenSimilarity: num(env.ELEVENLABS_SIMILARITY, 0.75),
+    elevenTag: (env.ELEVENLABS_TAG || '').trim(), // an audio tag before every line, e.g. how low and flat he speaks
     geminiKey: env.GEMINI_API_KEY || '',
     embedModel: env.EMBED_MODEL || 'gemini-embedding-2',
     ...overrides,
@@ -74,5 +87,6 @@ export function checkConfig(config) {
   const problems = [];
   if (!config.appPassword && !config.loopback) problems.push('APP_PASSWORD is required when the server can be reached from outside (HOST not loopback, or PUBLIC_URL set).');
   if (!['agy', 'fake'].includes(config.runtime)) problems.push(`RUNTIME must be "agy" or "fake", not "${config.runtime}".`);
+  if (config.voiceProvider && !['minimax', 'elevenlabs', 'fake'].includes(config.voiceProvider)) problems.push(`VOICE_PROVIDER must be "minimax", "elevenlabs", "fake" or empty, not "${config.voiceProvider}".`);
   return problems;
 }

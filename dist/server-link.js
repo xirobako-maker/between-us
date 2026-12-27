@@ -20,7 +20,7 @@ const api=async(path,options={})=>{
 const setDraftStatus=text=>{const el=$('#draft-status');if(el)el.textContent=text;};
 
 /* --- messages --- */
-const toEntry=m=>({id:String(m.id),role:m.role==='assistant'?'assistant':'user',text:String(m.text).slice(0,4000),date:new Date(m.date).toISOString(),edited:false});
+const toEntry=m=>({id:String(m.id),role:m.role==='assistant'?'assistant':'user',text:String(m.text).slice(0,4000),date:new Date(m.date).toISOString(),edited:false,...(m.role==='assistant'&&m.audio&&Number(m.audio.ms)>0?{audio:{ms:Math.round(Number(m.audio.ms))}}:{})});
 function syncMessages(list){
  const server=list.map(toEntry),ids=new Set(server.map(e=>e.id));
  const outbox=readJSON(OUTBOX,[]),waiting=outbox.filter(e=>!ids.has(e.id)).map(toEntry);
@@ -37,7 +37,7 @@ function addLive(m){
  demoMode=false;renderEntries();
  const onChat=document.body.dataset.page==='talk'&&!document.hidden;
  if(onChat)scrollLatest();
- else if(m.role==='assistant')toast(`${prefs.partnerName||'他'}：${m.text.slice(0,40)}`);
+ else if(m.role==='assistant')toast(`${prefs.partnerName||'他'}：${m.audio?'[语音]':m.text.slice(0,40)}`);
 }
 async function flush(){
  if(!linked||flushing)return;flushing=true;

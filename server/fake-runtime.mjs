@@ -30,7 +30,7 @@ export function createFakeRuntime({ script, delayMs = 0 } = {}) {
       }
       const hasMessage = request.prompt.includes('【彼女から】\n');
       if (hasMessage) {
-        return { conversationId, structured: { inner_voice: `（テストの心の声 ${n}）`, messages: [`（テスト応答 ${n}）`], status: { side: 'here', place: 'テストの場所', doing: `テスト ${n}`, until: '23:59' } } };
+        return { conversationId, structured: { inner_voice: `（テストの心の声 ${n}）`, messages: [`（テスト応答 ${n}）`], ...(n % 2 ? {} : { voice_note: `（テストのボイス ${n}）`.padEnd(14 * (n % 4 ? 1 : 5), '…') }), status: { side: 'here', place: 'テストの場所', doing: `テスト ${n}`, until: '23:59' } } };
       }
       return {
         conversationId,

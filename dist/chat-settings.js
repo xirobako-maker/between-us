@@ -52,7 +52,7 @@ function renderEntries(){
   const article=document.createElement('article');article.className='message '+(e.role==='user'?'outgoing':'incoming');article.dataset.messageId=e.id;
   const face=document.createElement('img');face.className='message-avatar';face.dataset.avatar=e.role==='user'?'self':'partner';face.src=e.role==='user'?avatarUrls.self:avatarUrls.partner;face.alt=e.role==='user'?prefs.selfName:prefs.partnerName;
   const content=document.createElement('div');content.className='message-content';
-  const bubble=document.createElement('div');bubble.className='message-bubble';const p=document.createElement('p');appendHighlighted(p,e.text,query);bubble.append(p);
+  const bubble=document.createElement('div');bubble.className='message-bubble';const p=document.createElement('p');appendHighlighted(p,e.text,query);if(e.audio&&window.betweenVoiceNotes)window.betweenVoiceNotes.fill(bubble,e,p,Boolean(query));else bubble.append(p);
   const meta=document.createElement('div');meta.className='message-meta';const time=document.createElement('time');time.dateTime=e.date;time.textContent=formatTime(e.date)+(e.edited?' · 已编辑':'');meta.append(time);
   if(!demoMode){const more=actionButton('···',()=>openMessageMenu(e));more.className='message-more';more.setAttribute('aria-label','这条消息的更多操作');meta.append(more);let timer;const clear=()=>clearTimeout(timer);bubble.addEventListener('pointerdown',event=>{if(event.button===0)timer=setTimeout(()=>openMessageMenu(e),500);});['pointerup','pointercancel','pointerleave'].forEach(type=>bubble.addEventListener(type,clear));}
   if(index>0&&visible[index-1].role===e.role)article.classList.add('is-followup');
@@ -109,7 +109,8 @@ $('#reset-reading').addEventListener('click',async()=>{if(!await confirmAction('
 const avatarUrls={partner:'assets/avatar-partner.png',self:'assets/avatar-self.png'};
 let selectedMessage=null;
 function updateIdentity(){document.querySelectorAll('[data-partner-name]').forEach(el=>el.textContent=prefs.partnerName);document.querySelectorAll('[data-avatar]').forEach(el=>el.src=avatarUrls[el.dataset.avatar]);}
-function openMessageMenu(e){selectedMessage=e;$('#message-menu').showModal();}
+function openMessageMenu(e){selectedMessage=e;const voice=Boolean(e.audio&&window.betweenVoiceNotes);$('#menu-words').hidden=!voice;if(voice)$('#menu-words').textContent=window.betweenVoiceNotes.isShown(e.id)?'收起文字':'转文字';$('#menu-edit').hidden=voice;$('#message-menu-title').textContent=voice?'这段语音':'这段话';$('#message-menu').showModal();}
+$('#menu-words').addEventListener('click',()=>{if(selectedMessage)window.betweenVoiceNotes?.toggleWords(selectedMessage.id);$('#message-menu').close();});
 $('#menu-close').addEventListener('click',()=>$('#message-menu').close());
 $('#menu-copy').addEventListener('click',async()=>{if(!selectedMessage)return;try{await navigator.clipboard.writeText(selectedMessage.text);toast('已复制。');}catch{toast('复制不可用，请选中文字复制。');}$('#message-menu').close();});
 $('#menu-edit').addEventListener('click',()=>{if(selectedMessage)startEdit(selectedMessage);$('#message-menu').close();});

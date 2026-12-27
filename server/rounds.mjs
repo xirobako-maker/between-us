@@ -59,7 +59,9 @@ export function cleanHimOutput(raw) {
   // What went through his head this turn, written first (the name sorts first too, in case the model writes the fields
   // in alphabetical order). She sees it in the app; no one in his world does.
   const voice = clip(raw.inner_voice, 3000);
-  return { voice, messages, status, wordPhoto, keep, say, send, mail, ...cleanMeetingOutput(raw) };
+  // A voice message to her: the words he says, turned into sound by tts.mjs.
+  const voiceNote = clip(raw.voice_note, 600);
+  return { voice, messages, voiceNote, status, wordPhoto, keep, say, send, mail, ...cleanMeetingOutput(raw) };
 }
 
 // How long the people there carry it (1–10), when the world gave it.
@@ -97,7 +99,7 @@ export function wakeFromUntil(until, now = new Date(), tz) {
   return new Date(Math.min(Math.max(at.getTime(), now.getTime() + 10 * MIN), now.getTime() + 12 * 60 * MIN));
 }
 
-export function createEngine({ config, store, runtime, workspaces, memory = null, worldMemory = null, weather = null, log = console, delay = ms => new Promise(r => setTimeout(r, ms)) }) {
+export function createEngine({ config, store, runtime, workspaces, memory = null, worldMemory = null, weather = null, tts = null, log = console, delay = ms => new Promise(r => setTimeout(r, ms)) }) {
   const events = new EventEmitter();
   let worldTriedAt = 0; // when the world last stepped on its own (tick), tried or not
   let running = false, stopped = false, replyTimer = null, wakeTimer = null, retryTimer = null, talkTimer = null, mailTimer = null, meetTimer = null, ticker = null, retried = false;
@@ -497,9 +499,12 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         store.update('wordPhotos', list => [...list, photo]);
         if (!hidden) events.emit('word-photo', photo);
       }
-      const dropped = hidden ? out.messages.length + (out.mail ? 1 : 0) : 0;
+      const dropped = hidden ? out.messages.length + (out.mail ? 1 : 0) + (out.voiceNote ? 1 : 0) : 0;
+      // A voice message goes after his messages; its sound is made while they go out. If the sound cannot be made, his words still go, as text.
+      const noteId = out.voiceNote && !hidden && tts?.enabled ? newId() : null;
+      const sound = noteId ? tts.synthesize(out.voiceNote).catch(error => { log.warn?.(`[voice] ${error.message}`); return null; }) : null;
       // His inner voice for this turn, tied to the messages it led to, so a tap on one of them finds it. Before them, so it is there when they arrive.
-      const messageIds = hidden ? [] : out.messages.map(() => newId());
+      const messageIds = hidden ? [] : [...out.messages.map(() => newId()), ...(noteId ? [noteId] : [])];
       if (out.voice) {
         const voice = { id: newId(), at: new Date().toISOString(), kind, side: out.status?.side || store.get('presence').at(-1)?.side || 'here', place: out.status?.place || store.get('presence').at(-1)?.place || '', text: out.voice, messageIds, ...(hidden ? { hidden: true } : {}) };
         store.update('voices', list => [...list, voice].slice(-2000));
@@ -509,6 +514,15 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         for (const [i, text] of out.messages.entries()) {
           if (i) await delay(Math.min(4000, 700 + text.length * 35));
           const message = { id: messageIds[i], role: 'assistant', text, date: new Date().toISOString() };
+          store.update('messages', list => [...list, message]);
+          events.emit('message', message);
+        }
+        if (noteId) {
+          if (out.messages.length) await delay(Math.min(4000, 700 + out.voiceNote.length * 35));
+          const made = await sound;
+          let audio = null;
+          try { audio = made ? tts.keep(noteId, made) : null; } catch (error) { log.warn?.(`[voice] not kept: ${error.message}`); }
+          const message = { id: noteId, role: 'assistant', text: out.voiceNote, date: new Date().toISOString(), ...(audio ? { audio } : {}) };
           store.update('messages', list => [...list, message]);
           events.emit('message', message);
         }
@@ -529,7 +543,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       }
       retried = false;
       const extras = [
-        out.mail && !hidden ? 'a mail' : '', out.say.length ? `says ${out.say.length}` : '', sent.length ? `sends ${sent.length}` : '',
+        noteId ? 'a voice note' : '', out.mail && !hidden ? 'a mail' : '', out.say.length ? `says ${out.say.length}` : '', sent.length ? `sends ${sent.length}` : '',
         dropped ? `${dropped} not delivered (phone reaches nothing)` : '', out.keep.length ? `keeps ${out.keep.length}` : '', meetingNote,
       ].filter(Boolean);
       log.info?.(`[round] ${kind}: ${hidden ? 0 : out.messages.length} message(s)${extras.length ? `, ${extras.join(', ')}` : ''}, next ${state().nextWakeAt}`);

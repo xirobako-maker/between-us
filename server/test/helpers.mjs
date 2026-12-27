@@ -12,7 +12,7 @@ export function tempConfig(overrides = {}) {
   return loadConfig({
     dataDir: path.join(dir, 'data'), cardFile, worldFile, runtime: 'fake', appPassword: '', host: '127.0.0.1',
     heartbeat: false, replyDebounceMs: 20, typingHoldMs: 60, replyMaxHoldMs: 400, ombreUrl: '', ombreToken: '', ombreDashboardPassword: '',
-    publicUrl: '', timeZone: 'Asia/Tokyo', webSearch: true, dice: false, weather: false, ...overrides,
+    publicUrl: '', timeZone: 'Asia/Tokyo', webSearch: true, dice: false, weather: false, voiceProvider: '', ...overrides,
   });
 }
 

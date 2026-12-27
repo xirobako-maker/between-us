@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { stamp, clock, dayKey, gapLabel } from './time.mjs';
 import { diceLine } from './world-dice.mjs';
+import { voiceReady } from './tts.mjs';
 
 const SIDE_JA = { here: '此岸', there: '彼岸' };
 
@@ -38,6 +39,9 @@ These notes describe how the days come to you here; they are not about who you a
 
 const HIM_MEMORY_NOTE = `- 【思い出すこと】, when a turn has it, is what comes back to you from your own memory about this moment: things you kept on earlier days, in the words you kept them in, each after the day you kept it.
 - \`keep\` (in the JSON): anything from this moment you want to remember later, in your own words, one item per thing. Nothing is kept unless you put it here; leave it out when there is nothing you want to keep.
+`;
+
+const HIM_VOICE_NOTE = `- \`voice_note\` (in the JSON): when you would rather say it to her than type it, what you say as a voice message: the words just as they come out of your mouth, in the Japanese you speak, and nothing about how you say them. She hears it in your voice, after your messages if you send any. Leave it out otherwise.
 `;
 
 const WORLD_NOTES = `
@@ -120,17 +124,18 @@ export const HIM_SCHEMA = {
   required: ['inner_voice', 'messages', 'status'],
 };
 
-// With memory on, his reply can also carry what he wants to keep.
-export function himSchemaFor(withMemory) {
-  if (!withMemory) return HIM_SCHEMA;
+// With memory on, his reply can also carry what he wants to keep; with a voice set up, a voice message.
+export function himSchemaFor(withMemory, withVoice = false) {
+  if (!withMemory && !withVoice) return HIM_SCHEMA;
   return {
     ...HIM_SCHEMA,
     properties: {
       ...HIM_SCHEMA.properties,
-      keep: {
+      ...(withVoice ? { voice_note: { type: 'string' } } : {}),
+      ...(withMemory ? { keep: {
         type: 'array',
         items: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string' } }, required: ['content'] },
-      },
+      } } : {}),
     },
   };
 }
@@ -191,13 +196,14 @@ export function prepareWorkspaces(config) {
   const scripts = fs.readFileSync(config.worldFile, 'utf8').trim();
   // His memory is reached by the server (memory.mjs), not by MCP tools of his own.
   const withMemory = Boolean(config.ombreUrl && config.ombreToken);
+  const withVoice = voiceReady(config);
   for (const dir of [him, world]) {
     const old = path.join(dir, 'AGENTS.md'); // earlier layout; would load as an extra rules file
     if (fs.existsSync(old)) fs.rmSync(old);
   }
   const himFile = agentFile({
     name: HIM_AGENT, description: '松山隆二', tools: ['finish', ...(config.webSearch ? ['search_web'] : [])],
-    body: `${card}\n${HIM_NOTES}${withMemory ? HIM_MEMORY_NOTE : ''}`,
+    body: `${card}\n${HIM_NOTES}${withMemory ? HIM_MEMORY_NOTE : ''}${withVoice ? HIM_VOICE_NOTE : ''}`,
   });
   writeIfChanged(path.join(him, '.agents', 'agents', `${HIM_AGENT}.md`), himFile);
   const worldFile = agentFile({
@@ -214,13 +220,13 @@ export function prepareWorkspaces(config) {
   const settingsFile = path.join(root, 'agy-settings.json');
   writeIfChanged(settingsFile, JSON.stringify(settings, null, 1));
   const himSchema = path.join(root, 'him-schema.json'), worldSchema = path.join(root, 'world-schema.json');
-  writeIfChanged(himSchema, JSON.stringify(himSchemaFor(withMemory)));
+  writeIfChanged(himSchema, JSON.stringify(himSchemaFor(withMemory, withVoice)));
   writeIfChanged(worldSchema, JSON.stringify(WORLD_SCHEMA));
   // A running agy conversation keeps the agent text it started with, so a changed card or notes start a new one.
   const digest = (...parts) => crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16);
   return {
     him, world, settingsFile, himSchema, worldSchema, himAgent: HIM_AGENT, worldAgent: WORLD_AGENT,
-    himPrompt: digest(himFile, JSON.stringify(himSchemaFor(withMemory))), worldPrompt: digest(worldFile, JSON.stringify(WORLD_SCHEMA)),
+    himPrompt: digest(himFile, JSON.stringify(himSchemaFor(withMemory, withVoice))), worldPrompt: digest(worldFile, JSON.stringify(WORLD_SCHEMA)),
   };
 }
 
@@ -259,7 +265,7 @@ export function recapBlock({ now = new Date(), tz, messages = [], statuses = [],
     for (const m of messages) {
       const at = new Date(m.date), d = dayKey(at, tz);
       if (d !== day) { day = d; lines.push(stamp(at, tz).replace(/\s?\d{2}:\d{2}$/, '')); }
-      lines.push(`${clock(at, tz)} ${m.role === 'user' ? '彼女' : 'あなた'}「${m.text}」`);
+      lines.push(`${clock(at, tz)} ${m.role === 'user' ? '彼女' : m.audio ? 'あなた（ボイス）' : 'あなた'}「${m.text}」`);
     }
   }
   for (const m of meetings) lines.push('', m);
