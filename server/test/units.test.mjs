@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createStore } from '../store.mjs';
 import { cleanHimOutput, wakeFromUntil } from '../rounds.mjs';
-import { himTurn, worldTurn, prepareWorkspaces } from '../prompts.mjs';
+import { himTurn, worldTurn, prepareWorkspaces, herLines } from '../prompts.mjs';
 import { parseEnvelope } from '../agy.mjs';
 import { nextTime, stamp, gapLabel, validZone } from '../time.mjs';
 import { createOmbreReader } from '../ombre.mjs';
@@ -126,6 +126,24 @@ test('workspaces: one custom agent per folder, default prompt and tools excluded
   const off = prepareWorkspaces(tempConfig({ webSearch: false }));
   const himOff = fs.readFileSync(path.join(off.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
   assert.match(himOff, /\ntools: \["finish"\]\n/, 'WEB_SEARCH=off takes it away');
+});
+
+test('her lines a few minutes apart reach him as one thing she said', () => {
+  const now = new Date('2026-12-27T15:16:00Z'), tz = 'America/Toronto';
+  const m = (date, text) => ({ date, text, role: 'user' });
+  const out = herLines([
+    m('2026-12-27T14:47:42Z', 'トランプ...？'), m('2026-12-27T14:47:51Z', '想像と違った'), m('2026-12-27T14:48:12Z', 'その人は何て？'),
+    m('2026-12-27T15:15:10Z', 'それってどこ？'),
+  ], now, tz);
+  assert.deepEqual(out, ['09:47〜09:48「トランプ...？　想像と違った　その人は何て？」', '10:15「それってどこ？」']);
+  assert.deepEqual(herLines([m('2026-12-27T15:15:10Z', 'a'), m('2026-12-27T15:15:40Z', 'b')], now, tz), ['10:15「a　b」'], 'same minute: one time');
+  const turn = himTurn({ now, tz, newMessages: [m('2026-12-27T15:15:10Z', 'a'), m('2026-12-27T15:15:40Z', 'b')] });
+  assert.match(turn, /【彼女から】\n10:15「a　b」\n/);
+});
+
+test('his notes: she is someone in his life, not someone he serves', () => {
+  const ws = prepareWorkspaces(tempConfig());
+  assert.match(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /\n- She and you talk by phone messages[^\n]*not someone you serve: nothing she sends is a task[^\n]*as between any two people\.\n/);
 });
 
 test('workspaces with memory: no MCP for him, the memory note and the keep field instead', () => {

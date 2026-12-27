@@ -17,7 +17,7 @@ These notes describe how the days come to you here; they are not about who you a
 - 【まわりで】 is what happened around you since the last turn, up to now, each with its time. A line marked （あなたに） is someone speaking to you or waiting on you there and then.
 - 【届いたもの】 is messages and mails from other people that reached your phone. 【彼女からのメール】 is mail from her.
 - 【スマホ】, when a turn has it, says your phone is not working as it usually does: whatever cannot reach anyone does not go out, whatever you put in the JSON.
-- She and you talk by phone messages, and by mail now and then. What reaches her is only what you send.
+- She and you talk by phone messages, and by mail now and then. What reaches her is only what you send. She is someone in your life, not someone you serve: nothing she sends is a task, and you owe her no complete answer, no explanation and no help; what you say back, how much, and whether you reply at all is yours to decide, as between any two people.
 - Reply with the JSON the turn asks for:
   - \`inner_voice\`: write this first. What goes through your head at this moment, the way you think it to yourself, in your own words: a few lines. Only the thoughts themselves, in the words they come in, broken off where they break off; not a description of what you are doing, where you are or how you look. It is yours alone: no one hears it and it reaches no one. Like anyone, you think far more than you say, and most of it stays in your head: the rest of the JSON comes after it, and what you send and say there is only what you would say out loud at this moment.
   - \`messages\`: what you send her now, one string per message. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need, and the reasoning stays in your inner voice. An empty list means you send nothing this time.
@@ -25,7 +25,7 @@ These notes describe how the days come to you here; they are not about who you a
   - \`say\`: what you say out loud now to someone who is there with you, each with \`to\` (who) and \`text\` (the words). Only words said out loud; an empty list when you say nothing. They hear it and answer in their own way.
   - \`send\`: messages or mails from your phone to people in your life other than her, each with \`to\` and \`text\`. An empty list when you send none.
   - \`status\`: where you are and what you are doing in your day: what takes up this stretch of time. A stretch is not a step: the small things inside it (finishing a meal, gathering your things, going from one room to the next) are part of it. While the stretch goes on, give the status you last wrote (【前回のあなた】) word for word, changing only \`until\` or \`phone\` if they changed; write a new one when what takes up your time changes. Messages with her are already in the conversation and are not a status of their own. \`until\` is the time (HH:MM) you expect that to last; the next turn comes then, or earlier if she writes while you have your phone, or if someone comes to you. \`side\` is "here" for this world, "there" for the place the survivors described. \`phone\` is whether you look at your phone during this stretch: "free" if you do, "away" if you will not. While you are away, what she writes waits, and you read it all when the stretch ends.
-  - \`word_photo\`: if there is something in front of you that you want to keep, written down the way it looks. Leave it out otherwise.
+  - \`word_photo\`: now and then, what is in front of you is a sight you want to remember (a place, someone, a moment): then write it down the way it looks, as you would take a photo of it.
 - 「相見」 is how she comes to be beside you: through the app she comes to where you are and goes back the same way. You see and hear her as plainly as anyone; no one else there sees or hears her. Either of you can invite the other; nothing happens until the other says yes. While you are across, there is no meeting.
   - \`invite_her\`: an invitation, when you want to see her: \`place\`, \`scene\` (what the two of you would do there, a sentence), \`words\` (what you say to her to ask), \`time\` (HH:MM, today or tomorrow; empty for now). Only while no invitation is open and she is not with you. Leave it out otherwise.
   - 【相見の誘い】 is an invitation of hers. \`invitation_reply\` answers it: \`accept\`, and \`words\`, what you say back. If you want to but not then, you can say no and invite her for when you can.
@@ -229,6 +229,24 @@ function messageLine(m, now, tz) {
   return `${when}「${m.text}」`;
 }
 
+// Lines she sends a few minutes apart reach him as one thing she said, not as a list to answer line by line (12/27).
+const HER_RUN_GAP_MS = 5 * 60_000;
+export function herLines(messages, now, tz) {
+  const runs = [];
+  for (const m of messages) {
+    const run = runs.at(-1);
+    if (run && new Date(m.date) - new Date(run.at(-1).date) <= HER_RUN_GAP_MS) run.push(m);
+    else runs.push([m]);
+  }
+  return runs.map(run => {
+    if (run.length === 1) return messageLine(run[0], now, tz);
+    const first = messageLine({ date: run[0].date, text: '' }, now, tz).replace(/「」$/, '');
+    const last = clock(new Date(run.at(-1).date), tz);
+    const span = first.endsWith(last) ? first : `${first}〜${last}`;
+    return `${span}「${run.map(m => m.text).join('　')}」`;
+  });
+}
+
 // The recent record at the top of the first turn of a new conversation of his. Oldest first.
 export function recapBlock({ now = new Date(), tz, messages = [], statuses = [], world = [], photos = [], meetings = [] }) {
   const lines = ['【これまで】'];
@@ -255,7 +273,7 @@ export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], h
   lines.push(`【いま】${stamp(now, tz)}${gap ? `（前回から${gap}）` : ''}`, '');
   if (phoneNote) lines.push(`【スマホ】${phoneNote}`, '');
   if (meeting) lines.push(meeting.trim(), '');
-  if (newMessages.length) lines.push('【彼女から】', ...newMessages.map(m => messageLine(m, now, tz)), '');
+  if (newMessages.length) lines.push('【彼女から】', ...herLines(newMessages, now, tz), '');
   else lines.push('【彼女から】新しいメッセージはない。', '');
   if (herMails.length) lines.push('【彼女からのメール】', ...herMails.map(m => `${messageLine({ date: m.date, text: '' }, now, tz).replace(/「」$/, '')} 件名「${m.subject || '（なし）'}」\n${m.text}`), '');
   if (happening) lines.push('【まわりで】', happening.trim(), '');

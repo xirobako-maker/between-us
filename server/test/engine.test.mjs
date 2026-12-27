@@ -23,7 +23,7 @@ test('her messages in a row become one turn for him', async () => {
   await wait(60);
   await engine.idle();
   assert.equal(runtime.calls.length, 1);
-  assert.match(runtime.calls[0].prompt, /「ただいま」\n.*「ごはん食べた？」/);
+  assert.match(runtime.calls[0].prompt, /「ただいま　ごはん食べた？」/, 'lines in a row read as one thing she said');
   assert.ok(runtime.calls[0].workspace.endsWith('him'));
   assert.equal(runtime.calls[0].agent, 'matsuyama');
   const messages = store.get('messages');
@@ -309,7 +309,7 @@ test('while she is typing, his reply waits; then her lines become one turn', asy
   await wait(150); await engine.idle();
   engine.stop();
   assert.equal(runtime.calls.length, 1);
-  assert.match(runtime.calls[0].prompt, /「一つ目」\n.*「二つ目」/);
+  assert.match(runtime.calls[0].prompt, /「一つ目　二つ目」/);
 });
 
 test('typing does not hold his reply forever', async () => {
@@ -337,7 +337,7 @@ test('his phone away: her messages wait for the heartbeat at his time, and he re
   engine.stop();
   const him = runtime.calls.filter(c => !c.workspace.endsWith('world'));
   assert.equal(him.length, 2);
-  assert.match(him[1].prompt, /「気をつけて」\n.*「終わったら教えて」/, 'both read at once');
+  assert.match(him[1].prompt, /「気をつけて　終わったら教えて」/, 'both read at once');
   assert.match(him[1].prompt, /【前回のあなた】.*スマホは見ない/);
   assert.equal(engine.away, false, 'he put it back: replies as usual');
 });
