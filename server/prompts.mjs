@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { stamp, clock, dayKey, gapLabel } from './time.mjs';
+import { diceLine } from './world-dice.mjs';
 
 const SIDE_JA = { here: '此岸', there: '彼岸' };
 
@@ -12,7 +13,7 @@ const HIM_NOTES = `
 
 These notes describe how the days come to you here; they are not about who you are.
 
-- Each turn is a moment of your day. It starts with the date and time, then what she has sent since the last turn, what happened around you, what reached your phone from other people, and where you last said you were.
+- Each turn is a moment of your day. It starts with the date and time (and, under 【天気】, the real weather where your days are: the hour you are in and the rest of the day), then what she has sent since the last turn, what happened around you, what reached your phone from other people, and where you last said you were.
 - A turn that opens with 【これまで】 begins a new stretch of the conversation: that part is the recent record of your days, carried over in order (your messages and hers, a meeting with her that is on or just ended, where you said you were, what happened around you, word photos you kept).
 - 【まわりで】 is what happened around you since the last turn, up to now, each with its time. A line marked （あなたに） is someone speaking to you or waiting on you there and then.
 - 【届いたもの】 is messages and mails from other people that reached your phone. 【彼女からのメール】 is mail from her.
@@ -57,6 +58,8 @@ Write, as JSON:
 - \`settled\`: only what will still hold weeks from now: who someone is (topic 「人物」: what they live by, how they talk, how they relate to him), how their life runs now (「近況」), how things stand between them and him (「松山との間柄」), and arrangements that last. A day's plans, meals, small talk and anyone met only in passing don't go in. What is already settled is followed, not written again; if it really changed, write a new entry with the same who and topic.
 - \`importance\` on each item of around, offstage and to_him: 1–10, how long the people there will carry it. Greetings, small talk, meals 1–3; something they would bring up again 4–6; what they will remember for months 7 and up.
 - \`link\`: what his phone reaches, only when that changes: "cut" the moment he is taken across (nothing goes out or comes in), "her" once he is through his first game there (it reaches her and no one else), "open" when he is in this world with a phone that works as anyone's does; "same" otherwise.
+
+【さいころ】, when a turn has it, is what chance brought into this stretch: rolled by the app at the rates of real life, not chosen by you. Write each as one thing that happened, as fits that person's life, the place and the hour, at the size it gives, in the list it belongs to; it reaches him only if he was there, or as a message his phone can take. Beyond the rolls, what the scripts bring, what was set for now and what he did, nothing unexpected happens; the people around him still go on with their day and answer what he did.
 
 Each text is a sentence or two of natural Japanese, a fact, not a description. Most turns most lists are empty.
 
@@ -266,11 +269,12 @@ export function recapBlock({ now = new Date(), tz, messages = [], statuses = [],
   return lines.join('\n');
 }
 
-export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], happening, received = '', herMails = [], phoneNote = '', lastStatus, recap = '', memories = '', meeting = '' }) {
+export function himTurn({ now = new Date(), tz, lastRoundAt, newMessages = [], happening, received = '', herMails = [], phoneNote = '', lastStatus, recap = '', memories = '', meeting = '', weather = '', weatherPlace = '' }) {
   const gap = gapLabel(lastRoundAt, now);
   const lines = [];
   if (recap) lines.push(recap.trim(), '');
   lines.push(`【いま】${stamp(now, tz)}${gap ? `（前回から${gap}）` : ''}`, '');
+  if (weather) lines.push(`【天気】${weatherPlace ? `（${weatherPlace}）` : ''}${weather}`, '');
   if (phoneNote) lines.push(`【スマホ】${phoneNote}`, '');
   if (meeting) lines.push(meeting.trim(), '');
   if (newMessages.length) lines.push('【彼女から】', ...herLines(newMessages, now, tz), '');
@@ -299,8 +303,10 @@ export function worldRecordLine(w, tz) {
 export const mailLine = (m, tz) => `${stamp(new Date(m.date), tz)} ${m.from === 'her' ? '彼女' : m.from}→${m.to === 'her' ? '彼女' : m.to} 件名「${m.subject || '（なし）'}」\n${m.text}`;
 const laterLine = (l, tz) => `${stamp(new Date(l.at), tz)} ${l.who}${l.place ? `（${l.place}）` : ''}：${l.text}${l.toHim ? '（彼に）' : ''}`;
 
-export function worldTurn({ now = new Date(), tz, lastWorldAt, lastStatus, earlierStatuses = [], said = [], sent = [], mails = [], dueLater = [], aheadLater = [], ledger = [], link = 'open', recentWorld = [], remembered = null, meeting = '' }) {
-  const lines = [`【いま】${stamp(now, tz)}${lastWorldAt ? `（前回のあなたのターン：${stamp(new Date(lastWorldAt), tz)}）` : ''}`, '', `【彼がいま書いている現在地】${statusLine(lastStatus) || 'まだない。'}`];
+export function worldTurn({ now = new Date(), tz, lastWorldAt, lastStatus, earlierStatuses = [], said = [], sent = [], mails = [], dueLater = [], aheadLater = [], ledger = [], link = 'open', recentWorld = [], remembered = null, meeting = '', dice = null, weather = '', weatherPlace = '' }) {
+  const lines = [`【いま】${stamp(now, tz)}${lastWorldAt ? `（前回のあなたのターン：${stamp(new Date(lastWorldAt), tz)}）` : ''}`];
+  if (weather) lines.push(`【今日の${weatherPlace || ''}の天気】（実際の天気、1時間ごと。その時刻のことはその時刻の空の下で起きる）${weather}`);
+  lines.push('', `【彼がいま書いている現在地】${statusLine(lastStatus) || 'まだない。'}`);
   if (earlierStatuses.length) lines.push('', '【それ以前の彼】', ...earlierStatuses.map(s => `${stamp(new Date(s.at), tz)} ${statusLine(s)}`));
   if (meeting) lines.push('', meeting);
   if (said.length) lines.push('', '【前回から彼が声に出したこと】', ...said.map(w => worldRecordLine(w, tz)));
@@ -311,6 +317,7 @@ export function worldTurn({ now = new Date(), tz, lastWorldAt, lastStatus, earli
   if (ledger.length) lines.push('', '【この世界で決まったこと】', ...ledger.map(x => `${x.who}／${x.topic}：${x.fact}`));
   if (remembered?.people?.length) lines.push('', '【それぞれが前から覚えていること】（あなたが前に書いたことより前。古い順。各人は自分がその場にいたことだけを知っている。昔の話を持ち出すのはたまに、話に合うときだけ）', ...remembered.people.flatMap(p => [`■${p.person}`, ...p.lines]));
   if (remembered?.topics?.length) lines.push('', '【いまの話で思い出される、前にあったこと】', ...remembered.topics);
+  if (dice) lines.push('', dice.length ? '【さいころ】（この間に偶然起きたこと。一つずつ、一つの出来事として）' : '【さいころ】この間に偶然起きたことはない。', ...dice.map((r, i) => `${i + 1}. ${diceLine(r)}`));
   lines.push('', `【彼のスマホ】${LINK_JA[link] || LINK_JA.open}`);
   if (recentWorld.length) lines.push('', '【あなたが前に書いたこと】', ...recentWorld.map(w => worldRecordLine(w, tz)));
   return lines.join('\n');

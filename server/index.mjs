@@ -14,6 +14,7 @@ import { createFakeRuntime } from './fake-runtime.mjs';
 import { createOmbreReader } from './ombre.mjs';
 import { createPush } from './push.mjs';
 import { createMemory } from './memory.mjs';
+import { createWeather } from './weather.mjs';
 import { createWorldMemory, geminiEmbedder } from './world-memory.mjs';
 
 const TYPES = {
@@ -31,7 +32,8 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
   const memory = createMemory(config, { log, ...(fetchImpl ? { fetchImpl } : {}) });
   const embed = config.geminiKey ? geminiEmbedder({ apiKey: config.geminiKey, model: config.embedModel, ...(fetchImpl ? { fetchImpl } : {}) }) : null;
   const worldMemory = config.worldMemory ? createWorldMemory({ store, embed, log }) : null;
-  const engine = createEngine({ config, store, runtime, workspaces, memory, worldMemory, log });
+  const weather = createWeather(config, { log, ...(fetchImpl ? { fetchImpl } : {}) });
+  const engine = createEngine({ config, store, runtime, workspaces, memory, worldMemory, weather, log });
   const ombre = createOmbreReader(config);
   const push = createPush({ config, store, log, ...(fetchImpl ? { fetchImpl } : {}) });
   // While her page is open and in front, it says so every half minute; his messages are then not pushed.

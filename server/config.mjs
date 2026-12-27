@@ -53,6 +53,14 @@ export function loadConfig(overrides = {}) {
     ombreDashboardPassword: env.OMBRE_DASHBOARD_PASSWORD || '',
     // The world's memory (world-memory.mjs): words alone without a key; with one, Gemini embeddings too.
     worldMemory: env.WORLD_MEMORY !== 'off',
+    // The world's dice (world-dice.mjs): what chance brings into his days, rolled at real-life rates.
+    dice: env.WORLD_DICE !== 'off',
+    // The real weather of the place his days are in (weather.mjs), on the world's date and clock.
+    weather: env.WEATHER !== 'off',
+    weatherPlace: env.WEATHER_PLACE || '東京',
+    weatherLat: num(env.WEATHER_LAT, 35.6895),
+    weatherLon: num(env.WEATHER_LON, 139.6917),
+    weatherZone: env.WEATHER_ZONE || 'Asia/Tokyo',
     geminiKey: env.GEMINI_API_KEY || '',
     embedModel: env.EMBED_MODEL || 'gemini-embedding-2',
     ...overrides,

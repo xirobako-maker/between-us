@@ -14,7 +14,8 @@ import { newId } from './store.mjs';
 import { himTurn, worldTurn, recapBlock, worldRecordLine, mailLine } from './prompts.mjs';
 import { clampImportance, entryId as entryKey } from './world-memory.mjs';
 import { mergeMemories } from './memory.mjs';
-import { nextTime, lastTime, validZone, stamp, clock } from './time.mjs';
+import { rollStretch } from './world-dice.mjs';
+import { nextTime, lastTime, validZone, stamp, clock, dayKey } from './time.mjs';
 import { OPEN, cleanMeetingOutput, himMeetingBlock, worldMeetingBlock, meetingRecap, meetingForHer } from './meetings.mjs';
 
 const MIN = 60_000;
@@ -96,7 +97,7 @@ export function wakeFromUntil(until, now = new Date(), tz) {
   return new Date(Math.min(Math.max(at.getTime(), now.getTime() + 10 * MIN), now.getTime() + 12 * 60 * MIN));
 }
 
-export function createEngine({ config, store, runtime, workspaces, memory = null, worldMemory = null, log = console, delay = ms => new Promise(r => setTimeout(r, ms)) }) {
+export function createEngine({ config, store, runtime, workspaces, memory = null, worldMemory = null, weather = null, log = console, delay = ms => new Promise(r => setTimeout(r, ms)) }) {
   const events = new EventEmitter();
   let worldTriedAt = 0; // when the world last stepped on its own (tick), tried or not
   let running = false, stopped = false, replyTimer = null, wakeTimer = null, retryTimer = null, talkTimer = null, mailTimer = null, meetTimer = null, ticker = null, retried = false;
@@ -323,8 +324,15 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       ? await worldMemory.forTurn({ lines: memoryLines(), shownIds, record, status: presence.at(-1), said, sent, dueLater, mails, now: now.getTime() })
         .catch(error => { log.warn?.(`[world memory] left out this turn: ${error.message}`); return null; })
       : null;
+    // What chance brings into the stretch since the world's last step: only on this side, where his days run as anyone's
+    // (across, the scripts and the games are what happens). Re-rolled if this turn fails, as the stretch is still open.
+    const dice = config.dice && since && link() === 'open'
+      ? rollStretch({ from: Date.parse(since), to: now.getTime(), statuses: presence, tz: zone(), month: Number(dayKey(now, zone()).slice(5, 7)), recent: s.diceRecent || [] })
+      : null;
+    if (dice?.length) log.info?.(`[dice] ${dice.map(r => `${r.kind}${r.note ? `/${r.note}` : ''}:${r.size}${r.tone === 'neutral' ? '' : `:${r.tone}`}`).join(', ')}`);
+    const weatherDay = weather?.enabled ? await weather.worldLine(now, zone()) : '';
     const prompt = worldTurn({
-      now, tz: zone(), lastWorldAt: since,
+      now, tz: zone(), lastWorldAt: since, dice, weather: weatherDay, weatherPlace: config.weatherPlace,
       lastStatus: presence.at(-1), earlierStatuses: presence.slice(-6, -1),
       said, sent, mails, dueLater, aheadLater,
       ledger: currentLedger(store.get('ledger')).slice(-LEDGER_SHOWN),
@@ -339,7 +347,10 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       schemaFile: workspaces.worldSchema, settingsFile: workspaces.settingsFile, model: config.modelWorld,
     });
     const out = cleanWorldOutput(result.structured);
-    setState({ worldConversation: result.conversationId || conversationId, worldContext: result.usage?.input_tokens || 0, worldFailures: 0, worldPrompt: workspaces.worldPrompt, worldAt: now.toISOString() });
+    // Medium and large rolls are kept for pacing (a month and a half is enough for its three weeks).
+    const diceRecent = [...(s.diceRecent || []), ...(dice || []).filter(r => r.size !== 'small').map(r => ({ at: now.getTime(), size: r.size, kind: r.kind }))]
+      .filter(r => now.getTime() - r.at < 45 * 1440 * MIN);
+    setState({ worldConversation: result.conversationId || conversationId, worldContext: result.usage?.input_tokens || 0, worldFailures: 0, worldPrompt: workspaces.worldPrompt, worldAt: now.toISOString(), diceRecent });
     applyWorld(out, now, since, dueLater);
     return out;
   }
@@ -439,8 +450,9 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       const opening = Boolean(meetingNow && meetingNow.himKnows !== 'on');
       const shown = [...(shownInvite ? [[shownInvite.id, shownInvite.status]] : []), ...news.map(m => [m.id, m.status]), ...(meetingNow ? [[meetingNow.id, 'on']] : [])];
       const meetingText = himMeetingBlock({ now, tz, invite: shownInvite, invitePending: Boolean(shownInvite?.himKnows), news, meeting: meetingNow, herLines, opening });
+      const weatherNow = weather?.enabled ? await weather.himLine(now, tz) : '';
       const prompt = himTurn({
-        now, tz, lastRoundAt: state().lastRoundAt, newMessages, herMails,
+        now, tz, lastRoundAt: state().lastRoundAt, newMessages, herMails, weather: weatherNow, weatherPlace: config.weatherPlace,
         happening, received, phoneNote: PHONE_NOTE[phone] || '',
         lastStatus: store.get('presence').at(-1),
         recap: conversationId ? '' : recap(now),

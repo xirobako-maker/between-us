@@ -11,7 +11,7 @@ import { tempConfig, quiet } from './helpers.mjs';
 
 const DAY = 86_400_000, HOUR = 3_600_000;
 const NOW = Date.parse('2026-12-30T20:00:00Z');
-const tz = 'America/Toronto';
+const tz = 'America/New_York';
 const lines = { recordLine: w => worldRecordLine(w, tz), mailLine: m => mailLine(m, tz) };
 const at = ms => new Date(ms).toISOString();
 const wait = ms => new Promise(r => setTimeout(r, ms));

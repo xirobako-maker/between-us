@@ -129,7 +129,7 @@ test('workspaces: one custom agent per folder, default prompt and tools excluded
 });
 
 test('her lines a few minutes apart reach him as one thing she said', () => {
-  const now = new Date('2026-12-27T15:16:00Z'), tz = 'America/Toronto';
+  const now = new Date('2026-12-27T15:16:00Z'), tz = 'America/New_York';
   const m = (date, text) => ({ date, text, role: 'user' });
   const out = herLines([
     m('2026-12-27T14:47:42Z', 'トランプ...？'), m('2026-12-27T14:47:51Z', '想像と違った'), m('2026-12-27T14:48:12Z', 'その人は何て？'),
