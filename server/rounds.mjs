@@ -13,6 +13,7 @@ import { EventEmitter } from 'node:events';
 import { newId } from './store.mjs';
 import { himTurn, worldTurn, recapBlock, worldRecordLine, mailLine } from './prompts.mjs';
 import { clampImportance, entryId as entryKey } from './world-memory.mjs';
+import { mergeMemories } from './memory.mjs';
 import { nextTime, lastTime, validZone, stamp, clock } from './time.mjs';
 import { OPEN, cleanMeetingOutput, himMeetingBlock, worldMeetingBlock, meetingRecap, meetingForHer } from './meetings.mjs';
 
@@ -426,7 +427,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       if (memory?.enabled) {
         const recalled = await memory.recall([...newMessages.map(m => m.text), ...herMails.map(m => m.text), happening, received].join('\n'));
         const surfaced = conversationId ? '' : await memory.surface();
-        memories = [surfaced, recalled].filter(Boolean).join('\n\n');
+        memories = mergeMemories(surfaced, recalled);
       }
       // 「相见」: an invitation of hers (through the app, so not while his phone is away), what came of invitations,
       // and the meeting itself with what she wrote since his last stretch. Remembered as shown, so that what

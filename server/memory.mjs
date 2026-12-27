@@ -4,8 +4,8 @@
 // he chose to keep (the `keep` field of his reply) after it.
 const PROTOCOL = '2025-06-18';
 
-// Ombre's answers carry markers meant for tools ([bucket_id:…], [权重:…], 👣 Footprint lines, section rules).
-// He gets the memories themselves. Empty-pool and no-match notices become nothing.
+// Ombre's answers carry markers meant for tools ([bucket_id:…], [权重:…], 👣 Footprint lines, ↳ relation hints
+// such as 「↳ 同一事件 → a12be08e09a0」「↳ 另有 4 条 relation」, section rules). He gets the memories themselves. Empty-pool and no-match notices become nothing.
 // Ombre's searches also return memories that were deleted to its archive, marked as such (with a
 // hint on how to restore them). Deleted is deleted for him: those entries are dropped whole, before
 // the markers that would say so are stripped.
@@ -19,11 +19,27 @@ export function tidyMemories(text) {
     .filter(entry => !ARCHIVED.test(entry))
     .join('\n---\n')
     .split('\n')
-    .filter(line => !/^\s*(=== .* ===|👣|---+\s*$)/.test(line))
+    .filter(line => !/^\s*(=== .* ===|👣|↳|---+\s*$)/.test(line))
     .map(line => line.replace(/^(\s*\[[^\]\n]{1,40}\]\s*)+/, '').trimEnd())
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+// What surfaces and what a search finds often overlap (12/27: five of sixteen memories came twice). Each memory
+// once, in the order first met; a copy cut short by the length limit (ending in …) counts as the same memory.
+export function mergeMemories(...texts) {
+  const kept = [];
+  const bare = entry => entry.replace(/\n…$/, '').trim();
+  for (const text of texts) {
+    for (const entry of String(text || '').split(/\n\s*\n/).map(e => e.trim()).filter(Boolean)) {
+      const b = bare(entry);
+      const i = kept.findIndex(k => { const kb = bare(k); return kb.startsWith(b) || b.startsWith(kb); });
+      if (i < 0) kept.push(entry);
+      else if (b.length > bare(kept[i]).length) kept[i] = entry; // the whole one over a cut copy
+    }
+  }
+  return kept.join('\n\n');
 }
 
 export function createMemory(config, { fetchImpl = fetch, log = console } = {}) {

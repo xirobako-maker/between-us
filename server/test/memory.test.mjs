@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createMemory, tidyMemories } from '../memory.mjs';
+import { createMemory, mergeMemories, tidyMemories } from '../memory.mjs';
 import { cleanHimOutput, createEngine } from '../rounds.mjs';
 import { createStore } from '../store.mjs';
 import { prepareWorkspaces } from '../prompts.mjs';
@@ -74,6 +74,20 @@ test('tidying Ombre answers: real empty-pool and no-match notices, markers strip
   assert.equal(tidyMemories('=== 浮现记忆 ===\n[权重:8.92] [bucket_id:b5ff94752e64]\n（テスト）彼女はケーキが好き。\n👣 Footprint：LLM经hold创建\n\n\n\n[权重:3.1] [bucket_id:c2]\n二つ目'), '（テスト）彼女はケーキが好き。\n\n二つ目');
 });
 
+test('tidying Ombre answers: relation hints are not part of a memory', () => {
+  // The real shape on 12/27: every memory followed by Ombre's relation hints.
+  const raw = '[权重:9.1] [bucket_id:aa11]\n（12月26日（土））駅で待ち合わせた。\n↳ 同一事件 → 0123456789ab\n↳ 后续 → 89abcdef0123\n↳ 另有 4 条 relation\n👣 Footprint：LLM经hold创建\n---\n[权重:8.0] [bucket_id:bb22]\n二つ目\n↳ 前段 → 878d0df1bd0e';
+  assert.equal(tidyMemories(raw), '（12月26日（土））駅で待ち合わせた。\n\n二つ目');
+});
+
+test('merging what surfaced and what was found: each memory once, a cut copy is the same memory', () => {
+  assert.equal(mergeMemories('一つ目\n\n二つ目', '二つ目\n\n三つ目'), '一つ目\n\n二つ目\n\n三つ目');
+  assert.equal(mergeMemories('一つ目\n\n二つ目の長い話', '三つ目\n\n二つ目の\n…'), '一つ目\n\n二つ目の長い話\n\n三つ目', 'cut copy found later: dropped');
+  assert.equal(mergeMemories('一つ目\n\n二つ目の\n…', '二つ目の長い話'), '一つ目\n\n二つ目の長い話', 'cut copy met first: the whole one takes its place');
+  assert.equal(mergeMemories('', 'だけ'), 'だけ');
+  assert.equal(mergeMemories('', ''), '');
+});
+
 test('tidying Ombre answers: memories deleted to the archive are dropped whole', () => {
   // The real shape of a search that also hits archived buckets (12/25).
   const raw = [
@@ -112,7 +126,7 @@ test('engine: memories about her message reach his turn; what he keeps is saved'
   const memory = {
     enabled: true,
     recall: async q => (q.includes('ケーキ') ? '12/20 彼女はケーキが好きだと言った' : ''),
-    surface: async () => '矢野のこと',
+    surface: async () => '矢野のこと\n\n12/20 彼女はケーキが好きだと言った',
     keep: async (items, day) => { kept.push(...items); keptDay = day; return items; },
   };
   const runtime = {
@@ -126,7 +140,7 @@ test('engine: memories about her message reach his turn; what he keeps is saved'
   engine.addUserMessage('ケーキ食べたい');
   await new Promise(r => setTimeout(r, 60));
   await engine.idle();
-  assert.match(prompts[0], /【思い出すこと】\n矢野のこと\n\n12\/20 彼女はケーキが好きだと言った/, 'first turn of a conversation: surfaced, then recalled');
+  assert.match(prompts[0], /【思い出すこと】\n矢野のこと\n\n12\/20 彼女はケーキが好きだと言った\n\n【/, 'first turn of a conversation: surfaced, then recalled, each memory once');
   await new Promise(r => setTimeout(r, 10));
   assert.deepEqual(kept, [{ content: '彼女はまたケーキの話をした' }]);
   assert.match(keptDay, /^\d{1,2}月\d{1,2}日（.）$/, 'kept with the day, on her clock');
