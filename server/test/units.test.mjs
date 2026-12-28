@@ -152,6 +152,12 @@ test('his notes: going to sleep, until is when he means to get up, not how long 
   assert.match(notes, /or if someone comes to you\. Going to sleep, `until` is when you mean to get up, as you would set an alarm, not how long you will sleep: how the night goes is not yours to choose, and if you wake before then, your turn comes when you wake\. `side`/);
 });
 
+test('his notes: the inner voice is the thoughts of this moment, not a roundup of where things stand', () => {
+  const ws = prepareWorkspaces(tempConfig());
+  const notes = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
+  assert.match(notes, /broken off where they break off; not a description of what you are doing, where you are or how you look, nor a roundup of where things stand\. It is yours alone/);
+});
+
 test('workspaces with memory: no MCP for him, the memory note and the keep field instead', () => {
   const config = tempConfig({ ombreUrl: 'http://127.0.0.1:18001', ombreToken: 'test-token' });
   fs.mkdirSync(path.join(config.dataDir, 'agents', 'him', '.agents'), { recursive: true });
