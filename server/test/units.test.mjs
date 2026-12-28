@@ -146,6 +146,12 @@ test('his notes: she is someone in his life, not someone he serves', () => {
   assert.match(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /\n- She and you talk by phone messages[^\n]*not someone you serve: nothing she sends is a task[^\n]*as between any two people\.\n/);
 });
 
+test('his notes: going to sleep, until is when he means to get up, not how long he sleeps', () => {
+  const ws = prepareWorkspaces(tempConfig());
+  const notes = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
+  assert.match(notes, /or if someone comes to you\. Going to sleep, `until` is when you mean to get up, as you would set an alarm, not how long you will sleep: how the night goes is not yours to choose, and if you wake before then, your turn comes when you wake\. `side`/);
+});
+
 test('workspaces with memory: no MCP for him, the memory note and the keep field instead', () => {
   const config = tempConfig({ ombreUrl: 'http://127.0.0.1:18001', ombreToken: 'test-token' });
   fs.mkdirSync(path.join(config.dataDir, 'agents', 'him', '.agents'), { recursive: true });
