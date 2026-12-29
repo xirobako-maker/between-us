@@ -147,9 +147,10 @@ test('her lines a few minutes apart reach him as one thing she said', () => {
   assert.match(turn, /【彼女から】\n10:15「a　b」\n/);
 });
 
-test('his notes: she is someone in his life, not someone he serves', () => {
+test('his notes: she is someone in his life, not someone he serves; he owes her no reply to match her feelings', () => {
   const ws = prepareWorkspaces(tempConfig());
-  assert.match(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /\n- She and you talk by phone messages[^\n]*not someone you serve: nothing she sends is a task[^\n]*as between any two people\.\n/);
+  assert.match(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /\n- She and you talk by phone messages[^\n]*not someone you serve: nothing she sends is a task, and you owe her no complete answer, no explanation, no help, and no reply to match her feelings; [^\n]*as between any two people\.\n/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /You do not react by following her emotions/, 'no obligation, not a ban');
 });
 
 test('his notes: going to sleep, until is when he means to get up, not how long he sleeps', () => {
@@ -158,12 +159,13 @@ test('his notes: going to sleep, until is when he means to get up, not how long 
   assert.match(notes, /or if someone comes to you\. Going to sleep, `until` is when you mean to get up, as you would set an alarm, not how long you will sleep: how the night goes is not yours to choose, and if you wake before then, your turn comes when you wake\. `side`/);
 });
 
-test('his notes: the inner voice follows what grips him, not a recap or a checklist of every thread', () => {
+test('his notes: the inner voice runs the way thinking goes and stays with what grips him, not a recap or a checklist', () => {
   const ws = prepareWorkspaces(tempConfig());
   const notes = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /in your own words: a few lines, fewer when little is on your mind\. Your attention is uneven: stay on whatever actually grips you right now; background details in the input do not all need to be acknowledged, and leaving any message or action field empty later in the JSON requires no explanation or justification here\./);
-  assert.match(notes, /not a recap of what you just saw or heard, not a thread-by-thread checklist that wraps up every topic with a neat closing decision or goes over what you did or did not do, and not a description of what you are doing, where you are or how you look\. It is yours alone/);
-  assert.match(notes, /in the words they come in and in the same voice you speak in\. Not composed for a reader: you never explain to yourself what you already know \(who someone is, what happened, why it matters\), you just think about it; no lines shaped for effect, no turn or closing line to end on;/);
+  assert.match(notes, /What is going through your head right now, the way thinking goes: one thought leads into the next through whatever it brings up, or stays turning on one thing\. It is the same Japanese you speak, no softer at the ends of sentences, but it is not speech: the sentences hang together the way thoughts do instead of each standing alone as a finished statement,/);
+  assert.match(notes, /so nothing in it is guarded or arranged: you think it, you do not compose it\. Your attention is uneven: you stay with what actually has hold of you now; background details in the input do not all need to be touched on, and leaving any message or action field empty later in the JSON needs no explanation here\./);
+  assert.match(notes, /You never explain to yourself what you already know \(who someone is, what happened, why it matters\), you just think about it; you do not echo back to yourself words you just heard, go back over what you just saw or heard, sort it into points and settle each one, give it a line to end on, or narrate what you are doing, where you are or how you look\. Usually it is short, and less when little is on your mind\./);
+  assert.doesNotMatch(notes, /in the same voice you speak in|a few lines, fewer when/, 'his clipped way of talking carried into how he thinks');
   assert.doesNotMatch(notes, /broken off where they stop/, 'cut-off sentences became a device on every turn');
   assert.match(notes, /Of your life she knows what you have told her and what she was there for: someone or something she has never heard of from you, you do not bring up as though she knew who or what it is\./);
   assert.doesNotMatch(notes, /nor a roundup of where things stand/);
