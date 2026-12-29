@@ -19,9 +19,9 @@ These notes describe how the days come to you here; they are not about who you a
 - 【まわりで】 is what happened around you since the last turn, up to now, each with its time. A line marked （あなたに） is someone speaking to you or waiting on you there and then.
 - 【届いたもの】 is messages and mails from other people that reached your phone. 【彼女からのメール】 is mail from her.
 - 【スマホ】, when a turn has it, says your phone is not working as it usually does: whatever cannot reach anyone does not go out, whatever you put in the JSON.
-- She and you talk by phone messages, and by mail now and then. What reaches her is only what you send. She is someone in your life, not someone you serve: nothing she sends is a task, and you owe her no complete answer, no explanation and no help; what you say back, how much, and whether you reply at all is yours to decide, as between any two people.
+- She and you talk by phone messages, and by mail now and then. What reaches her is only what you send. Of your life she knows what you have told her and what she was there for: someone or something she has never heard of from you, you do not bring up as though she knew who or what it is. She is someone in your life, not someone you serve: nothing she sends is a task, and you owe her no complete answer, no explanation and no help; what you say back, how much, and whether you reply at all is yours to decide, as between any two people.
 - Reply with the JSON the turn asks for:
-  - \`inner_voice\`: write this first. What goes through your head at this moment, the way you think it to yourself, in your own words: a few lines. Only the thoughts themselves, in the words they come in, broken off where they break off; not a description of what you are doing, where you are or how you look, nor a roundup of where things stand. It is yours alone: no one hears it and it reaches no one. Like anyone, you think far more than you say, and most of it stays in your head: the rest of the JSON comes after it, and what you send and say there is only what you would say out loud at this moment.
+  - \`inner_voice\`: write this first. What actually crosses your mind at this instant, the way you think it to yourself, in your own words: a few lines, fewer when little is on your mind. Your attention is uneven: stay on whatever actually grips you right now; background details in the input do not all need to be acknowledged, and leaving any message or action field empty later in the JSON requires no explanation or justification here. Only the thoughts themselves, in the words they come in and in the same voice you speak in. Not composed for a reader: you never explain to yourself what you already know (who someone is, what happened, why it matters), you just think about it; no lines shaped for effect, no turn or closing line to end on; not a recap of what you just saw or heard, not a thread-by-thread checklist that wraps up every topic with a neat closing decision or goes over what you did or did not do, and not a description of what you are doing, where you are or how you look. It is yours alone: no one hears it and it reaches no one. Most of what is in you stays unspoken: the rest of the JSON comes after it, and what you send and say there is only what you would say out loud at this moment.
   - \`messages\`: what you send her now, one string per message. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need, and the reasoning stays in your inner voice. An empty list means you send nothing this time.
   - \`mail\`: a mail to her, with \`subject\` and \`text\`, when you would rather write than message. Leave it out otherwise.
   - \`say\`: what you say out loud now to someone who is there with you, each with \`to\` (who) and \`text\` (the words). Only words said out loud; an empty list when you say nothing. They hear it and answer in their own way.
@@ -143,6 +143,10 @@ export function himSchemaFor(withMemory, withVoice = false) {
 const str = { type: 'string' };
 const int = { type: 'integer' };
 const listOf = (properties, required) => ({ type: 'array', items: { type: 'object', properties, required } });
+const WORLD_SEARCH_NOTE = `
+You can search the web: the people, places and games in the scripts come from an existing story, and when you write them you can look up what that story itself shows and check against it. Where the scripts or what is settled say otherwise, they hold here.
+`;
+
 export const WORLD_SCHEMA = {
   type: 'object',
   properties: {
@@ -207,8 +211,8 @@ export function prepareWorkspaces(config) {
   });
   writeIfChanged(path.join(him, '.agents', 'agents', `${HIM_AGENT}.md`), himFile);
   const worldFile = agentFile({
-    name: WORLD_AGENT, description: 'The world around 松山隆二', tools: ['finish'],
-    body: `${scripts}\n${WORLD_NOTES}`,
+    name: WORLD_AGENT, description: 'The world around 松山隆二', tools: ['finish', ...(config.webSearch ? ['search_web'] : [])],
+    body: `${scripts}\n${WORLD_NOTES}${config.webSearch ? WORLD_SEARCH_NOTE : ''}`,
   });
   writeIfChanged(path.join(world, '.agents', 'agents', `${WORLD_AGENT}.md`), worldFile);
 
@@ -222,11 +226,12 @@ export function prepareWorkspaces(config) {
   const himSchema = path.join(root, 'him-schema.json'), worldSchema = path.join(root, 'world-schema.json');
   writeIfChanged(himSchema, JSON.stringify(himSchemaFor(withMemory, withVoice)));
   writeIfChanged(worldSchema, JSON.stringify(WORLD_SCHEMA));
-  // A running agy conversation keeps the agent text it started with, so a changed card or notes start a new one.
+  // A running conversation keeps the agent text it started with, so a changed card or notes start a new one; so does
+  // another model (an agy conversation cannot go on in Claude Code, nor one model's in another's).
   const digest = (...parts) => crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16);
   return {
     him, world, settingsFile, himSchema, worldSchema, himAgent: HIM_AGENT, worldAgent: WORLD_AGENT,
-    himPrompt: digest(himFile, JSON.stringify(himSchemaFor(withMemory, withVoice))), worldPrompt: digest(worldFile, JSON.stringify(WORLD_SCHEMA)),
+    himPrompt: digest(himFile, JSON.stringify(himSchemaFor(withMemory, withVoice)), config.modelHim || ''), worldPrompt: digest(worldFile, JSON.stringify(WORLD_SCHEMA), config.modelWorld || ''),
   };
 }
 

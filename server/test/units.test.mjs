@@ -6,6 +6,8 @@ import { createStore } from '../store.mjs';
 import { cleanHimOutput, wakeFromUntil } from '../rounds.mjs';
 import { himTurn, worldTurn, prepareWorkspaces, herLines } from '../prompts.mjs';
 import { parseEnvelope } from '../agy.mjs';
+import { EventEmitter } from 'node:events';
+import { claudeModel, parseClaudeEnvelope, claudeArgs, createClaudeRuntime, routeByModel, QUIET_MOD } from '../claude.mjs';
 import { nextTime, stamp, gapLabel, validZone } from '../time.mjs';
 import { createOmbreReader } from '../ombre.mjs';
 import { loadConfig, checkConfig } from '../config.mjs';
@@ -104,7 +106,8 @@ test('workspaces: one custom agent per folder, default prompt and tools excluded
   const him = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
   const world = fs.readFileSync(path.join(ws.world, '.agents', 'agents', 'world.md'), 'utf8');
   assert.match(him, /\ntools: \["finish","search_web"\]\n/, 'he can search the web');
-  assert.match(world, /\ntools: \["finish"\]\n/, 'the world cannot');
+  assert.match(world, /\ntools: \["finish","search_web"\]\n/, 'the world can too, to check the story the scripts come from');
+  assert.match(world, /You can search the web: the people, places and games in the scripts come from an existing story, and when you write them you can look up what that story itself shows and check against it\. Where the scripts or what is settled say otherwise, they hold here\./);
   assert.match(him, /You can search the web/);
   for (const file of [him, world]) {
     assert.match(file, /^---\n/);
@@ -126,6 +129,9 @@ test('workspaces: one custom agent per folder, default prompt and tools excluded
   const off = prepareWorkspaces(tempConfig({ webSearch: false }));
   const himOff = fs.readFileSync(path.join(off.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
   assert.match(himOff, /\ntools: \["finish"\]\n/, 'WEB_SEARCH=off takes it away');
+  const worldOff = fs.readFileSync(path.join(off.world, '.agents', 'agents', 'world.md'), 'utf8');
+  assert.match(worldOff, /\ntools: \["finish"\]\n/, 'from the world too');
+  assert.doesNotMatch(worldOff, /You can search the web/);
 });
 
 test('her lines a few minutes apart reach him as one thing she said', () => {
@@ -152,10 +158,15 @@ test('his notes: going to sleep, until is when he means to get up, not how long 
   assert.match(notes, /or if someone comes to you\. Going to sleep, `until` is when you mean to get up, as you would set an alarm, not how long you will sleep: how the night goes is not yours to choose, and if you wake before then, your turn comes when you wake\. `side`/);
 });
 
-test('his notes: the inner voice is the thoughts of this moment, not a roundup of where things stand', () => {
+test('his notes: the inner voice follows what grips him, not a recap or a checklist of every thread', () => {
   const ws = prepareWorkspaces(tempConfig());
   const notes = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /broken off where they break off; not a description of what you are doing, where you are or how you look, nor a roundup of where things stand\. It is yours alone/);
+  assert.match(notes, /in your own words: a few lines, fewer when little is on your mind\. Your attention is uneven: stay on whatever actually grips you right now; background details in the input do not all need to be acknowledged, and leaving any message or action field empty later in the JSON requires no explanation or justification here\./);
+  assert.match(notes, /not a recap of what you just saw or heard, not a thread-by-thread checklist that wraps up every topic with a neat closing decision or goes over what you did or did not do, and not a description of what you are doing, where you are or how you look\. It is yours alone/);
+  assert.match(notes, /in the words they come in and in the same voice you speak in\. Not composed for a reader: you never explain to yourself what you already know \(who someone is, what happened, why it matters\), you just think about it; no lines shaped for effect, no turn or closing line to end on;/);
+  assert.doesNotMatch(notes, /broken off where they stop/, 'cut-off sentences became a device on every turn');
+  assert.match(notes, /Of your life she knows what you have told her and what she was there for: someone or something she has never heard of from you, you do not bring up as though she knew who or what it is\./);
+  assert.doesNotMatch(notes, /nor a roundup of where things stand/);
 });
 
 test('workspaces with memory: no MCP for him, the memory note and the keep field instead', () => {
@@ -185,6 +196,111 @@ test('agy envelope parsing', () => {
   assert.deepEqual(fenced.structured, { happening: 'x' });
   assert.throws(() => parseEnvelope(JSON.stringify({ error: 'quota exceeded' })), /quota exceeded/);
   assert.throws(() => parseEnvelope(''), /printed nothing/);
+});
+
+test('Claude Code models are written cc:<model>[:<effort>]; everything else stays on agy', async () => {
+  assert.deepEqual(claudeModel('cc:claude-x-1'), { model: 'claude-x-1', effort: null });
+  assert.deepEqual(claudeModel('cc:claude-x-1:max'), { model: 'claude-x-1', effort: 'max' });
+  assert.equal(claudeModel('cc:claude-x-1:loud'), null);
+  assert.equal(claudeModel('gemini-4-neon-xhigh'), null);
+  assert.equal(claudeModel('claude-opus-5-5-high'), null, 'a Claude model offered by agy stays on agy');
+  const seen = [];
+  const route = routeByModel({ run: async r => (seen.push(['agy', r.model]), {}) }, { run: async r => (seen.push(['claude', r.model]), {}) });
+  await route.run({ model: 'gemini-4-neon-high' });
+  await route.run({ model: 'cc:claude-x-1:high' });
+  assert.deepEqual(seen, [['agy', 'gemini-4-neon-high'], ['claude', 'cc:claude-x-1:high']]);
+  assert.match(checkConfig({ ...loadConfig({}), modelHim: 'cc:claude-x-1:loud' }).join(' '), /MODEL_HIM for Claude Code/);
+  assert.doesNotMatch(checkConfig({ ...loadConfig({}), modelHim: 'cc:claude-x-1:max' }).join(' '), /MODEL_HIM/);
+});
+
+test('Claude Code envelope parsing', () => {
+  const ok = parseClaudeEnvelope('[notice] something\n' + JSON.stringify({
+    type: 'result', subtype: 'success', is_error: false, session_id: 's1', result: '{"messages":["a"]}', structured_output: { messages: ['a'] },
+    usage: { input_tokens: 3, cache_read_input_tokens: 900, cache_creation_input_tokens: 100, output_tokens: 40, output_tokens_details: { thinking_tokens: 30 } },
+    modelUsage: { 'claude-x-1': {} }, num_turns: 1, duration_ms: 2500,
+  }));
+  assert.equal(ok.conversationId, 's1');
+  assert.deepEqual(ok.structured, { messages: ['a'] });
+  assert.equal(ok.usage.input_tokens, 1003, 'what the model read, cached parts included, so conversations renew by size');
+  assert.equal(ok.usage.thinking_tokens, 30);
+  assert.deepEqual(ok.models, ['claude-x-1']);
+  assert.equal(ok.durationSeconds, 2.5);
+  const fenced = parseClaudeEnvelope(JSON.stringify({ subtype: 'success', session_id: 's2', result: '```json\n{"happening":"x"}\n```' }));
+  assert.deepEqual(fenced.structured, { happening: 'x' });
+  assert.throws(() => parseClaudeEnvelope(JSON.stringify({ is_error: true, subtype: 'error_during_execution', result: 'usage limit reached' })), /usage limit reached/);
+  // stream-json: the context is what the last main call read, not the turn's sum (a web search makes it several calls)
+  const call = (id, read, parent = null) => JSON.stringify({ type: 'assistant', parent_tool_use_id: parent, message: { id, usage: { input_tokens: 2, cache_read_input_tokens: read, cache_creation_input_tokens: 10 } } });
+  const streamed = parseClaudeEnvelope([
+    JSON.stringify({ type: 'system', subtype: 'init' }),
+    call('a', 1000), JSON.stringify({ type: 'user' }), call('b', 2000), call('side', 50, 'tool-1'),
+    'a notice line', '{not json',
+    JSON.stringify({ type: 'result', subtype: 'success', session_id: 's3', structured_output: { messages: ['m'] }, usage: { input_tokens: 4, cache_read_input_tokens: 3000, cache_creation_input_tokens: 20, output_tokens: 7 } }),
+  ].join('\n'));
+  assert.equal(streamed.conversationId, 's3');
+  assert.deepEqual(streamed.structured, { messages: ['m'] });
+  assert.equal(streamed.usage.input_tokens, 2012, 'the last main call, not the sum and not a side call');
+  assert.equal(streamed.usage.output_tokens, 7);
+  assert.throws(() => parseClaudeEnvelope(''), /printed nothing/);
+  assert.throws(() => parseClaudeEnvelope('just text'), /no JSON/);
+});
+
+test('Claude Code is run with the card as its whole system prompt, no tools but web search, nothing from the machine', async () => {
+  const args = claudeArgs({ prompt: 'turn', conversationId: 's1', model: 'claude-x-1', effort: 'max', systemPromptFile: '/w/sp.md', schema: '{}', webSearch: false });
+  const after = flag => args[args.indexOf(flag) + 1];
+  assert.equal(after('-p'), 'turn');
+  assert.equal(after('--model'), 'claude-x-1');
+  assert.equal(after('--effort'), 'max');
+  assert.equal(after('--system-prompt-file'), '/w/sp.md');
+  assert.equal(after('--json-schema'), '{}');
+  assert.equal(after('--tools'), '');
+  assert.equal(after('--setting-sources'), '');
+  assert.equal(after('--resume'), 's1');
+  assert.equal(after('--output-format'), 'stream-json');
+  assert.ok(args.includes('--verbose'), 'stream-json needs it in print mode');
+  assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands') && args.includes('--no-chrome'));
+  assert.deepEqual(JSON.parse(after('--mcp-config')), { mcpServers: {} }, 'not even the account\'s claude.ai connectors');
+  assert.deepEqual(JSON.parse(after('--settings')), { alwaysThinkingEnabled: true, switchModelsOnFlag: false, awaySummaryEnabled: false, idleCompaction: false });
+  assert.equal(after('--plugin-dir'), QUIET_MOD);
+  assert.ok(fs.existsSync(path.join(QUIET_MOD, '.claude-plugin', 'plugin.json')) && fs.existsSync(path.join(QUIET_MOD, 'hooks', 'register.ts')));
+  for (const type of ['model', 'environment', 'session_context', 'date']) assert.match(fs.readFileSync(path.join(QUIET_MOD, 'hooks', 'register.ts'), 'utf8'), new RegExp(`type: '${type}' }, \\(\\) => \\(\\{ text: null \\}\\)`));
+  assert.ok(!args.includes('--allowedTools'));
+  const fresh = claudeArgs({ prompt: 'turn', model: 'claude-x-1', systemPromptFile: '/w/sp.md', webSearch: true });
+  assert.ok(!fresh.includes('--resume') && !fresh.includes('--effort'));
+  assert.equal(fresh[fresh.indexOf('--tools') + 1], 'WebSearch');
+  assert.equal(fresh[fresh.indexOf('--allowedTools') + 1], 'WebSearch');
+
+  const config = tempConfig({ modelHim: 'cc:claude-x-1:high', claudeBin: '/bin/claude-fake', runTimeoutMs: 5000 });
+  const ws = prepareWorkspaces(config);
+  const calls = [];
+  const fakeSpawn = (bin, argv, options) => {
+    calls.push({ bin, argv, options });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {};
+    setImmediate(() => {
+      child.stdout.emit('data', JSON.stringify({ subtype: 'success', session_id: 'new-1', structured_output: { messages: ['m'] }, usage: { input_tokens: 10 } }));
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  const runtime = createClaudeRuntime(config, { warn() {} }, fakeSpawn);
+  const result = await runtime.run({ workspace: ws.him, agent: ws.himAgent, prompt: 'p', conversationId: null, schemaFile: ws.himSchema, model: config.modelHim });
+  assert.equal(result.conversationId, 'new-1');
+  assert.deepEqual(result.structured, { messages: ['m'] });
+  assert.equal(calls[0].bin, '/bin/claude-fake');
+  assert.equal(calls[0].options.cwd, ws.him);
+  assert.equal(calls[0].options.env.DISABLE_AUTOUPDATER, '1');
+  assert.equal(calls[0].options.env.CLAUDE_CODE_TOTAL_TOKENS_REMINDER, 'off');
+  assert.equal(calls[0].options.env.CLAUDE_CODE_SILENT_TURN_REMINDER, '0');
+  const sp = fs.readFileSync(calls[0].argv[calls[0].argv.indexOf('--system-prompt-file') + 1], 'utf8');
+  assert.ok(sp.startsWith(fs.readFileSync(config.cardFile, 'utf8').trim()), 'the card, without the agent file front matter');
+  assert.doesNotMatch(sp, /^---/);
+  assert.equal(calls[0].argv[calls[0].argv.indexOf('--json-schema') + 1], fs.readFileSync(ws.himSchema, 'utf8'));
+  assert.equal(calls[0].argv[calls[0].argv.indexOf('--effort') + 1], 'high');
+  assert.equal(calls[0].argv[calls[0].argv.indexOf('--tools') + 1], 'WebSearch');
+  await runtime.run({ workspace: ws.world, agent: ws.worldAgent, prompt: 'p', conversationId: null, schemaFile: ws.worldSchema, model: 'cc:claude-x-1:high' });
+  assert.equal(calls[1].options.cwd, ws.world);
+  assert.equal(calls[1].argv[calls[1].argv.indexOf('--tools') + 1], 'WebSearch', 'the world searches the web too');
+  await assert.rejects(runtime.run({ workspace: ws.him, agent: ws.himAgent, prompt: 'p', model: 'gemini-4-neon-high' }), /not a Claude Code model/);
 });
 
 test('Ombre reader only logs in and reads', async () => {

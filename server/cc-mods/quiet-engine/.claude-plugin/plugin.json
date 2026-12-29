@@ -1,0 +1,5 @@
+{
+  "name": "quiet-engine",
+  "version": "0.1.0",
+  "description": "Leave out the notes Claude Code attaches on its own (model line, environment, account email, real date): a side's time and situation come in each turn"
+}

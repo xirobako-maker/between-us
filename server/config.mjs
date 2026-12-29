@@ -26,6 +26,8 @@ export function loadConfig(overrides = {}) {
     worldFile: expand(env.WORLD_FILE) || path.join(home, 'matsuyama-cards', 'world-scripts.md'),
     runtime: env.RUNTIME || 'agy', // 'agy' or 'fake' (tests, or trying the page without a model)
     agyBin: expand(env.AGY_BIN) || path.join(home, '.local', 'bin', 'agy'),
+    // For a side whose model is written cc:<model>[:<effort>] (claude.mjs).
+    claudeBin: expand(env.CLAUDE_BIN) || path.join(home, '.local', 'bin', 'claude'),
     // Chosen 12/24 after comparing replies against his card: Neon XHigh for him, Neon High for the world.
     // No time difference with her: her phone's zone once it has reported one, this until then.
     timeZone: env.TIME_ZONE || 'Asia/Tokyo',
@@ -87,6 +89,9 @@ export function checkConfig(config) {
   const problems = [];
   if (!config.appPassword && !config.loopback) problems.push('APP_PASSWORD is required when the server can be reached from outside (HOST not loopback, or PUBLIC_URL set).');
   if (!['agy', 'fake'].includes(config.runtime)) problems.push(`RUNTIME must be "agy" or "fake", not "${config.runtime}".`);
+  for (const [name, model] of [['MODEL_HIM', config.modelHim], ['MODEL_WORLD', config.modelWorld]]) {
+    if (String(model).startsWith('cc:') && !/^cc:[A-Za-z0-9._-]+(?::(?:low|medium|high|xhigh|max))?$/.test(model)) problems.push(`${name} for Claude Code is cc:<model> or cc:<model>:<low|medium|high|xhigh|max>, not "${model}".`);
+  }
   if (config.voiceProvider && !['minimax', 'elevenlabs', 'fake'].includes(config.voiceProvider)) problems.push(`VOICE_PROVIDER must be "minimax", "elevenlabs", "fake" or empty, not "${config.voiceProvider}".`);
   return problems;
 }

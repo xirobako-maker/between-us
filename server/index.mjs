@@ -10,6 +10,7 @@ import { createStore } from './store.mjs';
 import { prepareWorkspaces } from './prompts.mjs';
 import { createEngine } from './rounds.mjs';
 import { createAgyRuntime } from './agy.mjs';
+import { createClaudeRuntime, routeByModel } from './claude.mjs';
 import { createFakeRuntime } from './fake-runtime.mjs';
 import { createOmbreReader } from './ombre.mjs';
 import { createPush } from './push.mjs';
@@ -29,7 +30,7 @@ const SESSION_DAYS = 180;
 export function createServer(config, { runtime, log = console, fetchImpl } = {}) {
   const store = createStore(config.dataDir);
   const workspaces = prepareWorkspaces(config);
-  runtime ||= config.runtime === 'fake' ? createFakeRuntime({ delayMs: config.fakeDelayMs }) : createAgyRuntime(config, log);
+  runtime ||= config.runtime === 'fake' ? createFakeRuntime({ delayMs: config.fakeDelayMs }) : routeByModel(createAgyRuntime(config, log), createClaudeRuntime(config, log));
   const memory = createMemory(config, { log, ...(fetchImpl ? { fetchImpl } : {}) });
   const embed = config.geminiKey ? geminiEmbedder({ apiKey: config.geminiKey, model: config.embedModel, ...(fetchImpl ? { fetchImpl } : {}) }) : null;
   const worldMemory = config.worldMemory ? createWorldMemory({ store, embed, log }) : null;

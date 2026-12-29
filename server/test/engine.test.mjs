@@ -291,6 +291,23 @@ test('a changed card starts a new conversation for him, with the recent record; 
   assert.equal(runtime.calls[4].conversationId, 'conv-4', 'then it carries on');
 });
 
+test('another model for him starts a new conversation', async () => {
+  const script = async (request, n) => ({
+    conversationId: request.conversationId || `conv-${n}`,
+    usage: { input_tokens: 1000 },
+    structured: { messages: [`返事${n}`], status: { side: 'here', place: '研究室', doing: `作業${n}`, until: '23:00' } },
+  });
+  const { config, store, runtime, engine } = setup({ script });
+  engine.addUserMessage('一つ目'); await wait(60); await engine.idle();
+  engine.stop();
+  const other = { ...config, modelHim: 'cc:some-model:high' };
+  const switched = createEngine({ config: other, store, runtime, workspaces: prepareWorkspaces(other), log: quiet, delay: async () => {} });
+  switched.addUserMessage('二つ目'); await wait(60); await switched.idle();
+  switched.stop();
+  assert.equal(runtime.calls[1].conversationId, null, 'a conversation of the old model is not carried into the new one');
+  assert.equal(runtime.calls[1].model, 'cc:some-model:high');
+});
+
 test('a conversation from before the card check is renewed once', async () => {
   const { store, runtime, engine } = setup();
   store.update('state', s => ({ ...s, himConversation: 'old-conv', himContext: 5000 }));
