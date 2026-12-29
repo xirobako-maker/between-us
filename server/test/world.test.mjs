@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createStore } from '../store.mjs';
 import { createEngine, cleanWorldOutput, cleanHimOutput, currentLedger } from '../rounds.mjs';
 import { prepareWorkspaces, worldTurn } from '../prompts.mjs';
@@ -308,4 +311,106 @@ test('the world steps on its own only when nothing else will move it soon', asyn
     engine.start(); await wait(30); await engine.idle(); engine.stop();
     assert.equal(calls('world').length, 0, 'without heartbeats the world does not move on its own either');
   }
+});
+
+// HH:MM on the clock the tests run on (tempConfig: Asia/Tokyo), so many minutes ago.
+const hhmmAgo = min => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(Date.now() - min * 60_000));
+const minutesAgo = min => new Date(Date.now() - min * 60_000).toISOString();
+
+test('someone speaking to him is put at the moment he hears it, just before his answer; what only happened near him keeps its time', async () => {
+  const { store, engine } = setup({
+    world: (p, n) => (n === 1 ? { around: [
+      { time: hhmmAgo(30), who: '佐藤', text: '隣の部屋の佐藤がドアを叩いた。「荷物、預かってますよ」', toHim: true },
+      { time: hhmmAgo(20), who: '', text: '外で車が一台止まった。', toHim: false },
+    ] } : {}),
+    him: (p, n) => (n === 1 ? { say: [{ to: '佐藤', text: 'どうも。' }] } : {}),
+    config: { talkFollowMs: 60_000 },
+  });
+  store.update('state', s => ({ ...s, worldAt: minutesAgo(45) }));
+  const before = Date.now();
+  engine.runNow('heartbeat');
+  await engine.idle();
+  engine.stop();
+  const log = store.get('worldLog');
+  const knock = log.find(w => w.who === '佐藤'), car = log.find(w => w.text.startsWith('外で')), said = log.find(w => w.kind === 'said');
+  assert.ok(new Date(knock.at).getTime() >= before - 2000, `the knock is put now, not half an hour ago: ${knock.at}`);
+  assert.ok(knock.at < said.at, 'and just before his answer');
+  assert.ok(Date.now() - new Date(car.at) > 19 * 60_000, `the car keeps its time: ${car.at}`);
+});
+
+test('after a long gap (the server was down) an old knock keeps its time', async () => {
+  const { store, engine } = setup({
+    world: (p, n) => (n === 1 ? { around: [{ time: hhmmAgo(200), who: '佐藤', text: '佐藤がドアを叩いた。', toHim: true }] } : {}),
+    config: { talkFollowMs: 60_000, waitFollowMs: 0 },
+  });
+  store.update('state', s => ({ ...s, worldAt: minutesAgo(300) }));
+  engine.runNow('heartbeat');
+  await engine.idle();
+  engine.stop();
+  assert.ok(Date.now() - new Date(store.get('worldLog').find(w => w.who === '佐藤').at) > 199 * 60_000);
+});
+
+test('someone he leaves without a word does one thing about it a few minutes later, once', async () => {
+  const { store, engine, calls } = setup({
+    world: (p, n) => (n === 1 ? { around: [{ time: '', who: '佐伯', text: '店員の佐伯が「ご注文はお決まりですか」と声をかけた。', toHim: true }] }
+      : n === 2 ? { around: [{ time: '', who: '佐伯', text: '佐伯がもう一度「あの、ご注文は？」と聞いた。', toHim: true }] } : {}),
+    config: { waitFollowMs: 30, talkFollowMs: 60_000 },
+  });
+  engine.runNow('heartbeat');
+  for (let i = 0; i < 4; i += 1) { await engine.idle(); await wait(60); }
+  assert.equal(calls('world').length, 2, 'one follow-up, not a chase');
+  assert.equal(calls('him').length, 2, 'the second try reached him');
+  engine.runNow('heartbeat');
+  await engine.idle();
+  engine.stop();
+  assert.doesNotMatch(calls('world')[2].prompt, /黙ったまま/, 'the second try is not held against him at the next step');
+  assert.match(calls('world')[1].prompt, /【彼が黙ったままのこと】（話しかけられて、声に出しては何も答えていない）\n.*「ご注文はお決まりですか」と声をかけた。（彼に）/);
+  assert.equal(store.get('worldLog').find(w => w.text.includes('ご注文は？')).followUp, true);
+  assert.equal(store.get('worldLog').find(w => w.text.includes('お決まりですか')).followUp, undefined);
+});
+
+test('when he answers, nobody is left waiting', async () => {
+  const { engine, calls } = setup({
+    world: (p, n) => (n === 1 ? { around: [{ time: '', who: '佐伯', text: '店員の佐伯が「ご注文はお決まりですか」と声をかけた。', toHim: true }] } : {}),
+    him: (p, n) => (n === 1 ? { say: [{ to: '佐伯', text: 'コーヒーを。' }] } : {}),
+    config: { waitFollowMs: 30, talkFollowMs: 60_000 },
+  });
+  engine.runNow('heartbeat');
+  for (let i = 0; i < 3; i += 1) { await engine.idle(); await wait(60); }
+  engine.stop();
+  assert.equal(calls('world').length, 1);
+});
+
+test('the world turn shows whom he left waiting, and what it has been repeating after its record', () => {
+  const at = '2026-12-24T15:00:00.000Z';
+  const prompt = worldTurn({
+    now: new Date('2026-12-24T16:00:00Z'), tz: 'Asia/Tokyo',
+    unanswered: [{ at, kind: 'around', who: '佐伯', text: '「ご注文はお決まりですか」', toHim: true }],
+    recentWorld: [{ at, kind: 'around', who: '佐伯', text: '声をかけた。' }], echo: '【最近のあなたの書き方】（テスト）',
+  });
+  assert.match(prompt, /【彼が黙ったままのこと】（話しかけられて、声に出しては何も答えていない）\n.*「ご注文はお決まりですか」（彼に）/);
+  assert.ok(prompt.indexOf('【最近のあなたの書き方】') > prompt.indexOf('【あなたが前に書いたこと】'));
+  assert.doesNotMatch(worldTurn({ now: new Date(), tz: 'Asia/Tokyo' }), /黙ったまま|最近のあなたの書き方/);
+});
+
+test('the world step carries the ledger it can use: him, the people the scripts name, anyone seen lately; someone made up and gone for weeks fades', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'between-us-scripts-'));
+  const worldFile = path.join(dir, 'world.md');
+  fs.writeFileSync(worldFile, '# WORLD SCRIPTS\n中村：昔からの知り合い');
+  const { store, engine, calls } = setup({ config: { worldFile } });
+  const old = minutesAgo(40 * 1440);
+  store.update('ledger', () => [
+    { at: old, who: '田中', topic: '人物', fact: 'もう会わなくなった人' },
+    { at: old, who: '中村', topic: '人物', fact: '台本にいる人' },
+    { at: old, who: '小林', topic: '人物', fact: 'この前も見かけた人' },
+    { at: old, who: '松山', topic: '近況', fact: '彼について決まったこと' },
+  ]);
+  store.update('worldLog', () => [{ at: minutesAgo(3 * 1440), kind: 'around', who: '小林', text: '小林が手を振った。', deliveredAt: minutesAgo(3 * 1440) }]);
+  engine.runNow('heartbeat');
+  await engine.idle();
+  engine.stop();
+  const prompt = calls('world')[0].prompt;
+  for (const fact of ['台本にいる人', 'この前も見かけた人', '彼について決まったこと']) assert.match(prompt, new RegExp(fact));
+  assert.doesNotMatch(prompt, /もう会わなくなった人/);
+  assert.equal(store.get('ledger').length, 4, 'nothing is deleted');
 });

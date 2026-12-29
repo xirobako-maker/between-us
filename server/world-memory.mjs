@@ -39,7 +39,7 @@ export const MATCH_FROM = 8;
 export const VECTOR_Z = 2.5;
 const FLOOR_FROM = 200;
 const MAX_PEOPLE = 6;
-const HIM = /^(松山|松山隆二|隆二|リュウジ|松山先生|彼)$/u;
+export const HIM = /^(松山|松山隆二|隆二|リュウジ|松山先生|彼)$/u;
 // Not one person: someone alone, a crowd, a group (学生たち, 研究室の連中, みんな).
 const NOBODY = /^(一人|ひとり|誰も|みんな|全員|[—-])$|(たち|達|連中|一同)$/u;
 // Default importance by kind when the world gave none (older entries).

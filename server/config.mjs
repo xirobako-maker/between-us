@@ -45,6 +45,7 @@ export function loadConfig(overrides = {}) {
     replyMaxHoldMs: num(env.REPLY_MAX_HOLD_MS, 180000),
     talkFollowMs: num(env.TALK_FOLLOW_MS, 60000), // after he says something out loud, the world answers this soon
     talkChainMax: num(env.TALK_CHAIN_MAX, 8), // quick rounds in a row at most
+    waitFollowMs: num(env.WAIT_FOLLOW_MS, 4 * 60_000), // someone spoke to him and he said nothing: the world steps again this soon (0: never)
     worldMailDelayMs: num(env.WORLD_MAIL_DELAY_MS, 180000), // her mail to someone here reaches the world this soon
     tickMs: num(env.TICK_MS, 30000), // how often mail and things set for later are checked
     meetIdleMs: num(env.MEET_IDLE_MS, 3 * 3600_000), // a meeting she has written nothing in for this long ends

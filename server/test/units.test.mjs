@@ -97,6 +97,22 @@ test('turn text for him and for the world', () => {
   assert.match(world, /風が強い。/);
 });
 
+test('the world\'s notes: what speaks to him happens now; people answer like people; someone left waiting does one thing, once', () => {
+  const ws = prepareWorkspaces(tempConfig());
+  const world = fs.readFileSync(path.join(ws.world, '.agents', 'agents', 'world.md'), 'utf8');
+  assert.match(world, /waits on his answer there and then: that happens now, at the time of this turn, written up to where it reaches him, an opening, not a scene\./);
+  assert.match(world, /a quip gets a quip, a real question a real answer/);
+  assert.match(world, /People talk and text like people, not like a debate/);
+  assert.match(world, /One person's turn is one reply, however many sentences are in it/);
+  assert.match(world, /the same gesture is not used twice in one conversation/);
+  assert.match(world, /when he says nothing back \(【彼が黙ったままのこと】\), they say or do one thing about it, once, in their own way; a message left unanswered gets one more in their own time; then they let it go\./);
+  assert.doesNotMatch(world, /Someone left unanswered tries once more in their own time and way/, 'merged into the paragraph on answering');
+  assert.match(world, /someone who leaves him now for something that ends on its own \(an errand, a call taken outside\) and would come back, at the time it would really end/);
+  assert.match(world, /Each fact says how it stands now, not how it came about/);
+  assert.match(world, /The habits and gestures those give someone come up now and then, not in every scene or message/);
+  assert.match(world, /What was set up for a while for a reason lasts as long as its reason/);
+});
+
 test('workspaces: one custom agent per folder, default prompt and tools excluded, scripts never in his', () => {
   const config = tempConfig();
   fs.mkdirSync(path.join(config.dataDir, 'agents', 'him'), { recursive: true });
