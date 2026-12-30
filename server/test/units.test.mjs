@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createStore } from '../store.mjs';
 import { cleanHimOutput, wakeFromUntil } from '../rounds.mjs';
-import { himTurn, worldTurn, prepareWorkspaces, herLines, modelFamily } from '../prompts.mjs';
+import { himTurn, worldTurn, prepareWorkspaces, herLines, modelFamily, himNotesFor } from '../prompts.mjs';
 import { parseEnvelope } from '../agy.mjs';
 import { EventEmitter } from 'node:events';
 import { claudeModel, parseClaudeEnvelope, claudeArgs, createClaudeRuntime, routeByModel, QUIET_MOD } from '../claude.mjs';
@@ -186,6 +186,16 @@ test('card supplement: <card>.<model line>.md follows the card only while his mo
   const notes = notesOf(fable);
   assert.doesNotMatch(notes, /only for this line/);
   assert.match(notes, /he is the card\n\n## How your days reach you/);
+});
+
+test('inner voice: for Carbon the thoughts come in short pieces like muttering; for other models they hang together as before', () => {
+  const carbon = himNotesFor('gemini-4-carbon-high'), fable = himNotesFor('cc:claude-fable-5-2:max');
+  assert.match(carbon, /but it is not speech: it comes in short, loose pieces, the way you mutter to yourself, each one bringing up the next, never a few long sentences strung together with connecting words nor one finished statement after another, and nothing is put the way you would put it to someone\./);
+  assert.doesNotMatch(carbon, /the sentences hang together the way thoughts do/);
+  assert.match(fable, /but it is not speech: the sentences hang together the way thoughts do instead of each standing alone as a finished statement, and nothing is put/);
+  assert.doesNotMatch(fable, /mutter to yourself/);
+  const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig({ modelHim: 'gemini-4-carbon-high' })).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
+  assert.match(notes, /the way you mutter to yourself/);
 });
 
 test('his notes: going to sleep, until is when he means to get up, not how long he sleeps', () => {

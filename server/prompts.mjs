@@ -193,6 +193,17 @@ function agentFile({ name, description, tools, body }) {
   return `${yaml.join('\n')}\n${body.trim()}\n`;
 }
 
+// How his thoughts run in the inner voice. The notes say it against a finished statement per sentence (Fable's habit);
+// Carbon goes the other way and strings everything into a few long sentences, so for it the same place says short pieces.
+const THOUGHTS_HANG_TOGETHER = 'the sentences hang together the way thoughts do instead of each standing alone as a finished statement';
+const THOUGHT_SHAPE = {
+  carbon: 'it comes in short, loose pieces, the way you mutter to yourself, each one bringing up the next, never a few long sentences strung together with connecting words nor one finished statement after another',
+};
+export function himNotesFor(model) {
+  const shape = THOUGHT_SHAPE[modelFamily(model)];
+  return shape ? HIM_NOTES.replace(THOUGHTS_HANG_TOGETHER, shape) : HIM_NOTES;
+}
+
 // The line a model belongs to, from its name: 'gemini-4-carbon-high' → 'carbon', 'cc:claude-fable-5-2:max' → 'fable'.
 export function modelFamily(model = '') {
   const m = String(model).replace(/^cc:/, '').match(/^(?:gemini-[\d.]+|claude)-([a-z]+)/i);
@@ -228,7 +239,7 @@ export function prepareWorkspaces(config) {
   }
   const himFile = agentFile({
     name: HIM_AGENT, description: '松山隆二', tools: ['finish', ...(config.webSearch ? ['search_web'] : [])],
-    body: `${card}${extra ? `\n\n${extra}` : ''}\n${HIM_NOTES}${withMemory ? HIM_MEMORY_NOTE : ''}${withVoice ? HIM_VOICE_NOTE : ''}`,
+    body: `${card}${extra ? `\n\n${extra}` : ''}\n${himNotesFor(config.modelHim)}${withMemory ? HIM_MEMORY_NOTE : ''}${withVoice ? HIM_VOICE_NOTE : ''}`,
   });
   writeIfChanged(path.join(him, '.agents', 'agents', `${HIM_AGENT}.md`), himFile);
   const worldFile = agentFile({
