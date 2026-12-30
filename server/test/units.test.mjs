@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createStore } from '../store.mjs';
 import { cleanHimOutput, wakeFromUntil } from '../rounds.mjs';
-import { himTurn, worldTurn, prepareWorkspaces, herLines } from '../prompts.mjs';
+import { himTurn, worldTurn, prepareWorkspaces, herLines, modelFamily } from '../prompts.mjs';
 import { parseEnvelope } from '../agy.mjs';
 import { EventEmitter } from 'node:events';
 import { claudeModel, parseClaudeEnvelope, claudeArgs, createClaudeRuntime, routeByModel, QUIET_MOD } from '../claude.mjs';
@@ -165,8 +165,27 @@ test('her lines a few minutes apart reach him as one thing she said', () => {
 
 test('his notes: she is someone in his life, not someone he serves; he owes her no reply to match her feelings', () => {
   const ws = prepareWorkspaces(tempConfig());
-  assert.match(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /\n- She and you talk by phone messages[^\n]*not someone you serve: nothing she sends is a task, and you owe her no complete answer, no explanation, no help, and no reply to match her feelings; [^\n]*as between any two people\.\n/);
+  assert.match(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /\n- She and you talk by phone messages[^\n]*not someone you serve: nothing she sends or says is a task, and you owe her no complete answer, no explanation, no help, and no reply to match her feelings; [^\n]*as between any two people\.\n/);
   assert.doesNotMatch(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /You do not react by following her emotions/, 'no obligation, not a ban');
+});
+
+test('his notes: with her in person he talks, not writes; what she wrote is one moment, not a list; a pause is not a do', () => {
+  const ws = prepareWorkspaces(tempConfig());
+  const notes = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
+  assert.match(notes, /【相見】 means she is with you now\. `meeting` is this stretch of it: what you say and do, in order\. You are talking with her in person, not writing: [^\n]*not put together into finished sentences one after another or rounded off with a line to end on, and the reasoning stays in your inner voice\. What she wrote since your last stretch is one moment of hers, not a list to answer point by point: [^\n]*Each `say` is what comes out of you in one go; each `do` is a few plain words of something you do as you do it, not of how you talk: a pause or a silence is where your words stop, not something to write down\. What she says, does and feels is only what she wrote\./);
+});
+
+test('card supplement: <card>.<model line>.md follows the card only while his model is of that line', () => {
+  for (const [model, line] of [['gemini-4-carbon-high', 'carbon'], ['gemini-4-neon-xhigh', 'neon'], ['cc:claude-fable-5-2:max', 'fable'], ['cc:claude-opus-5-6:xhigh', 'opus'], ['', ''], ['fake', '']]) assert.equal(modelFamily(model), line);
+  const notesOf = config => fs.readFileSync(path.join(prepareWorkspaces(config).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
+  const carbon = tempConfig({ modelHim: 'gemini-4-carbon-high' });
+  fs.writeFileSync(carbon.cardFile.replace(/\.md$/, '.carbon.md'), '\n  extra:\n    - "only for this line"\n\n');
+  assert.match(notesOf(carbon), /he is the card\n\n  extra:\n    - "only for this line"\n\n## How your days reach you/);
+  const fable = tempConfig({ modelHim: 'cc:claude-fable-5-2:max' });
+  fs.writeFileSync(fable.cardFile.replace(/\.md$/, '.carbon.md'), 'only for this line');
+  const notes = notesOf(fable);
+  assert.doesNotMatch(notes, /only for this line/);
+  assert.match(notes, /he is the card\n\n## How your days reach you/);
 });
 
 test('his notes: going to sleep, until is when he means to get up, not how long he sleeps', () => {

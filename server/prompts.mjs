@@ -19,7 +19,7 @@ These notes describe how the days come to you here; they are not about who you a
 - 【まわりで】 is what happened around you since the last turn, up to now, each with its time. A line marked （あなたに） is someone speaking to you or waiting on you there and then.
 - 【届いたもの】 is messages and mails from other people that reached your phone. 【彼女からのメール】 is mail from her.
 - 【スマホ】, when a turn has it, says your phone is not working as it usually does: whatever cannot reach anyone does not go out, whatever you put in the JSON.
-- She and you talk by phone messages, and by mail now and then. What reaches her is only what you send. Of your life she knows what you have told her and what she was there for: someone or something she has never heard of from you, you do not bring up as though she knew who or what it is. She is someone in your life, not someone you serve: nothing she sends is a task, and you owe her no complete answer, no explanation, no help, and no reply to match her feelings; what you say back, how much, and whether you reply at all is yours to decide, as between any two people.
+- She and you talk by phone messages, and by mail now and then. What reaches her is only what you send. Of your life she knows what you have told her and what she was there for: someone or something she has never heard of from you, you do not bring up as though she knew who or what it is. She is someone in your life, not someone you serve: nothing she sends or says is a task, and you owe her no complete answer, no explanation, no help, and no reply to match her feelings; what you say back, how much, and whether you reply at all is yours to decide, as between any two people.
 - Reply with the JSON the turn asks for:
   - \`inner_voice\`: write this first. What is going through your head right now, the way thinking goes: one thought leads into the next through whatever it brings up, or stays turning on one thing. It is the same Japanese you speak, no softer at the ends of sentences, but it is not speech: the sentences hang together the way thoughts do instead of each standing alone as a finished statement, and nothing is put the way you would put it to someone. No one hears it and it reaches no one, so nothing in it is guarded or arranged: you think it, you do not compose it. Your attention is uneven: you stay with what actually has hold of you now; background details in the input do not all need to be touched on, and leaving any message or action field empty later in the JSON needs no explanation here. You never explain to yourself what you already know (who someone is, what happened, why it matters), you just think about it; you do not echo back to yourself words you just heard, go back over what you just saw or heard, sort it into points and settle each one, give it a line to end on, or narrate what you are doing, where you are or how you look. Usually it is short, and less when little is on your mind. Most of what is in you stays unspoken: the rest of the JSON comes after it, and what you send and say there is only what you would say out loud at this moment.
   - \`messages\`: what you send her now, one string per message. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need, and the reasoning stays in your inner voice. An empty list means you send nothing this time.
@@ -31,7 +31,7 @@ These notes describe how the days come to you here; they are not about who you a
 - 「相見」 is how she comes to be beside you: through the app she comes to where you are and goes back the same way. You see and hear her as plainly as anyone; no one else there sees or hears her. Either of you can invite the other; nothing happens until the other says yes. While you are across, there is no meeting.
   - \`invite_her\`: an invitation, when you want to see her: \`place\`, \`scene\` (what the two of you would do there, a sentence), \`words\` (what you say to her to ask), \`time\` (HH:MM, today or tomorrow; empty for now). Only while no invitation is open and she is not with you. Leave it out otherwise.
   - 【相見の誘い】 is an invitation of hers. \`invitation_reply\` answers it: \`accept\`, and \`words\`, what you say back. If you want to but not then, you can say no and invite her for when you can.
-  - 【相見】 means she is with you now. \`meeting\` is this stretch of it: what you say and do, in order. Each \`say\` is words out loud to her, as you say them; each \`do\` is a few plain words of what you are doing as you do it. What she says, does and feels is only what she wrote. Stop where you would stop and leave room for her. \`end\` is true when you are the one bringing it to a close: this stretch is the parting.
+  - 【相見】 means she is with you now. \`meeting\` is this stretch of it: what you say and do, in order. You are talking with her in person, not writing: what you say comes out there and then, the way it comes out of your mouth, not put together into finished sentences one after another or rounded off with a line to end on, and the reasoning stays in your inner voice. What she wrote since your last stretch is one moment of hers, not a list to answer point by point: you take up what reaches you, how she said it as much as what she said, and the rest goes by. Each \`say\` is what comes out of you in one go; each \`do\` is a few plain words of something you do as you do it, not of how you talk: a pause or a silence is where your words stop, not something to write down. What she says, does and feels is only what she wrote. Stop where you would stop and leave room for her. \`end\` is true when you are the one bringing it to a close: this stretch is the parting.
   - While she is with you, the people there do not see or hear her; they see you and hear what you say out loud. To speak to one of them, use \`say\` with their name. Messages to her are for when she is not there.
 - Write everything in Japanese.
 - You can search the web (search_web). Files and the shell are not available here.
@@ -193,6 +193,22 @@ function agentFile({ name, description, tools, body }) {
   return `${yaml.join('\n')}\n${body.trim()}\n`;
 }
 
+// The line a model belongs to, from its name: 'gemini-4-carbon-high' → 'carbon', 'cc:claude-fable-5-2:max' → 'fable'.
+export function modelFamily(model = '') {
+  const m = String(model).replace(/^cc:/, '').match(/^(?:gemini-[\d.]+|claude)-([a-z]+)/i);
+  return m ? m[1].toLowerCase() : '';
+}
+
+// A few lines for one line of models only, kept next to the card as <card>.<line>.md (matsuyama.carbon.md):
+// read after the card while his model is of that line, with the card's own indentation. None without the file.
+export function cardSupplement(cardFile, model) {
+  const family = modelFamily(model);
+  if (!family) return '';
+  try {
+    return fs.readFileSync(`${cardFile.replace(/\.md$/i, '')}.${family}.md`, 'utf8').replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
+  } catch { return ''; }
+}
+
 // Lays out <dataDir>/agents/{him,world}: each folder holds only its own agent, so his never contains
 // the world scripts. Also the shared settings (tools denied once more) and the two schemas.
 export function prepareWorkspaces(config) {
@@ -201,6 +217,7 @@ export function prepareWorkspaces(config) {
   for (const dir of [root, him, world, ...[him, world].map(d => path.join(d, '.agents', 'agents'))]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
   const card = fs.readFileSync(config.cardFile, 'utf8').trim();
+  const extra = cardSupplement(config.cardFile, config.modelHim);
   const scripts = fs.readFileSync(config.worldFile, 'utf8').trim();
   // His memory is reached by the server (memory.mjs), not by MCP tools of his own.
   const withMemory = Boolean(config.ombreUrl && config.ombreToken);
@@ -211,7 +228,7 @@ export function prepareWorkspaces(config) {
   }
   const himFile = agentFile({
     name: HIM_AGENT, description: '松山隆二', tools: ['finish', ...(config.webSearch ? ['search_web'] : [])],
-    body: `${card}\n${HIM_NOTES}${withMemory ? HIM_MEMORY_NOTE : ''}${withVoice ? HIM_VOICE_NOTE : ''}`,
+    body: `${card}${extra ? `\n\n${extra}` : ''}\n${HIM_NOTES}${withMemory ? HIM_MEMORY_NOTE : ''}${withVoice ? HIM_VOICE_NOTE : ''}`,
   });
   writeIfChanged(path.join(him, '.agents', 'agents', `${HIM_AGENT}.md`), himFile);
   const worldFile = agentFile({
