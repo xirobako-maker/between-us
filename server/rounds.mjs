@@ -435,9 +435,20 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       if (kind === 'heartbeat' || kind === 'world' || (kind === 'meet' && activeMeeting() && worldStale)) {
         const following = followDue && kind !== 'meet';
         followDue = false;
-        const out = await worldStep(now, following);
+        let out = null;
+        try {
+          out = await worldStep(now, following);
+        } catch (error) {
+          // His own turn (waking up, a stretch with her) does not wait on the world: it goes on with what the world wrote
+          // before, and the world tries again on its own later, not right away. Only the world's own step ends here.
+          if (kind === 'world') throw error;
+          followDue = following;
+          worldTriedAt = Date.now();
+          log.error?.(`[round] world failed: ${error.message}; the ${kind} goes on without it`);
+          if (!LIMIT_ERROR.test(error.message) && state().worldConversation) setState({ worldFailures: (state().worldFailures || 0) + 1 });
+        }
         // Someone here speaking to him, or a message on a phone he can look at, is his turn now; anything else waits for his next one.
-        const reached = out.around.some(a => a.toHim) || (out.toHim.length && link() === 'open' && !away());
+        const reached = out && (out.around.some(a => a.toHim) || (out.toHim.length && link() === 'open' && !away()));
         if (kind === 'world' && !reached && !(waitingForHim() && !holding())) {
           log.info?.(`[round] world: ${out.toHer.length} mail(s) to her, nothing reached him`);
           setState({ lastError: null });

@@ -135,6 +135,23 @@ test('in a meeting the world steps first when its last step was a while ago, and
   engine.stop();
 });
 
+test('in a meeting, when the world cannot step, his stretch still comes', async () => {
+  const { store, engine, calls, settle } = setup({
+    config: { meetWorldEveryMs: 0 },
+    him: (p, n) => (n === 1 ? { invitation_reply: { accept: true, words: '' } } : { meeting: say('どうぞ。') }),
+    world: () => { throw new Error('claude: the plan cannot be used here (exit 1)'); },
+  });
+  const m = engine.inviteHim({ place: '喫茶店', words: '会おう' });
+  await settle();
+  engine.meetingSay(m.id, '水を飲む');
+  await settle(); await wait(80); await settle();
+  assert.ok(calls('world').length >= 1, 'the world is asked first');
+  assert.equal(calls('him').length, 2, 'and his stretch comes all the same');
+  assert.deepEqual(store.get('meetings')[0].entries.find(e => e.who === 'him').lines, [{ kind: 'say', text: 'どうぞ。' }]);
+  assert.equal(store.get('state').lastError, null);
+  engine.stop();
+});
+
 test('his invitation: she declines and he is told once; a later one she accepts is set and she arrives when it is time', async () => {
   const { store, engine, calls, settle } = setup({
     him: (p, n) => (n === 1 ? { invite_her: { place: '研究室の近くの定食屋', scene: '夕飯', words: '飯でもどうだ', time: '' } } : n === 3 ? { invite_her: { place: '喫茶 桂', scene: 'コーヒー', words: '明日どうだ', time: '23:30' } } : {}),

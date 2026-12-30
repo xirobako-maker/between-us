@@ -414,3 +414,25 @@ test('the world step carries the ledger it can use: him, the people the scripts 
   assert.doesNotMatch(prompt, /もう会わなくなった人/);
   assert.equal(store.get('ledger').length, 4, 'nothing is deleted');
 });
+
+test('when the world cannot step, he still wakes on his heartbeat, on what it wrote before; the world is not asked again right away', async () => {
+  const until = hhmmAgo(-180);
+  const { store, engine, calls } = setup({
+    world: () => { throw new Error('claude: the plan cannot be used here (exit 1)'); },
+    him: () => ({ messages: ['起きた。'], status: status({ until }) }),
+  });
+  const before = minutesAgo(60);
+  store.update('state', s => ({ ...s, worldAt: before, worldConversation: 'w', nextWakeAt: minutesAgo(1) }));
+  engine.start(); await wait(1300); await engine.idle(); engine.stop();
+  assert.equal(calls('world').length, 1, 'the world is asked first');
+  assert.equal(calls('him').length, 1, 'and he wakes all the same');
+  assert.deepEqual(store.get('messages').map(m => m.text), ['起きた。']);
+  const s = store.get('state');
+  assert.equal(s.worldAt, before, 'the world has not moved');
+  assert.equal(s.worldFailures, 1);
+  assert.equal(s.himFailures, 0);
+  assert.equal(s.lastError, null, 'his turn went through');
+  assert.ok(new Date(s.nextWakeAt) - Date.now() > 2 * 60 * 60_000, 'his next wake is his own, not a retry in fifteen minutes');
+  engine.start(); await wait(30); await engine.idle(); engine.stop();
+  assert.equal(calls('world').length, 1, 'the world is not asked again right away');
+});
