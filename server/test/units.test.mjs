@@ -169,6 +169,11 @@ test('his notes: she is someone in his life, not someone he serves; he owes her 
   assert.doesNotMatch(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /You do not react by following her emotions/, 'no obligation, not a ban');
 });
 
+test('his notes: a message stops where he has said it, not rounded off with a question handed back to her', () => {
+  const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
+  assert.match(notes, /`messages`: what you send her now, one string per message\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need, and stops where you have said it, not rounded off with a question handed back to her; the reasoning stays in your inner voice\./);
+});
+
 test('his notes: with her in person he talks, not writes; what she wrote is one moment, not a list; a pause is not a do', () => {
   const ws = prepareWorkspaces(tempConfig());
   const notes = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
