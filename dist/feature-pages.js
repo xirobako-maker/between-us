@@ -16,7 +16,7 @@
  const button=(text,fn,cls='feature-button')=>{const b=htmlNode('button',cls,text);b.type='button';b.addEventListener('click',fn);return b;};
  function downloadLocal(name,data,type='application/json'){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
  let activeCleanup=()=>{},transitionTL=null,transitionLayer=null,committing=false;
- function cleanupTransition(){transitionLayer?._roll?.kill();transitionTL?.kill();transitionTL=null;transitionLayer?.remove();transitionLayer=null;}
+ function cleanupTransition(){transitionTL?.kill();transitionTL=null;transitionLayer?.remove();transitionLayer=null;}
  function pageShell(id){const d=room[id],n=String(ids.indexOf(id)+1).padStart(2,'0');return `<header class="feature-header"><div class="feature-topline"><button class="feature-back">← 主菜单</button><span>BETWEEN US / ${n}*</span></div><div class="feature-lockup"><div class="feature-name"><span class="feature-bracket" aria-hidden="true">[</span><h1>${d.en}</h1><p>${d.cn} *</p><span class="feature-close" aria-hidden="true">]</span></div><aside class="feature-marginal"><span>${d.tag}</span><i>A trace<br>of us.</i><b aria-hidden="true">●</b></aside></div></header><div class="feature-body"></div>`;}
  function commitRoom(id){
   activeCleanup();activeCleanup=()=>{};
@@ -27,6 +27,154 @@
   const h=scene.querySelector('h1');h.tabIndex=-1;h.focus({preventScroll:true});
   window.betweenMotion?.fresh(scene);
  }
+
+ // 03 相册转场的浪：油画（照库尔贝《浪》、艾瓦佐夫斯基《第九个浪头》画）。浪线是几组前尖后缓的浪叠起来，往这层要去的方向倾；
+ // 浪尖薄处透光，朝光的坡接住天光，往下沉成深蓝；笔触两头收尖、半透明叠色，顺着浪势走；浪头堆碎白，有飞沫和水雾，碎沫往前下方拖开。
+ // 每层画成一块 canvas（生成器，每画一小块让一次）。素描版（蓝墨版画）没用上，存在本机另一个文件夹里。
+ const tideArt=(()=>{
+ const rnd=(a,b)=>a+Math.random()*(b-a),clamp=v=>v<0?0:v>1?1:v;
+ const ss=(a,b,v)=>{const t=clamp((v-a)/(b-a));return t*t*(3-2*t);};
+ const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+ const rgb=(c,a=1)=>`rgba(${Math.max(0,Math.min(255,c[0]|0))},${Math.max(0,Math.min(255,c[1]|0))},${Math.max(0,Math.min(255,c[2]|0))},${a.toFixed(3)})`;
+ const perm=new Uint8Array(512),vals=new Float32Array(256);
+ for(let i=0;i<256;i++){perm[i]=i;vals[i]=Math.random();}
+ for(let i=255;i>0;i--){const j=Math.random()*(i+1)|0,t=perm[i];perm[i]=perm[j];perm[j]=t;}
+ for(let i=0;i<256;i++)perm[i+256]=perm[i];
+ const noise=(x,y)=>{const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,X=xi&255,Y=yi&255;
+  const a=vals[perm[X+perm[Y]]],b=vals[perm[X+1+perm[Y]]],c=vals[perm[X+perm[Y+1]]],d=vals[perm[X+1+perm[Y+1]]];
+  const u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;};
+
+ // Crest line: a sum of Gerstner (trochoid) swells, sharp crests and broad troughs, leaning toward where the layer travels.
+ function crestLine(LW,BASE,dir,W,STEP){
+  const cs=[[rnd(.9,1.1),rnd(12,14.5),.75],[rnd(.44,.54),rnd(6,8),.8],[rnd(.21,.26),rnd(2.6,3.4),.7],[rnd(.095,.12),rnd(.8,1.2),.4]]
+   .map(([l,A,Q])=>({k:2*Math.PI/(l*W),A,Q,p:rnd(0,7)}));
+  const ek=2*Math.PI/(rnd(1.4,1.9)*W),ep=rnd(0,7),lean=.32*dir,pts=[];
+  for(let s=-W*.4;s<=LW+W*.4;s+=1.5){
+   const env=.75+.32*Math.sin(ek*s+ep);let X=s,Y=0;
+   for(let i=0;i<4;i++){const c=cs[i],th=c.k*s+c.p,A=i<2?c.A*env:c.A;X-=c.Q*A*Math.sin(th);Y+=A*Math.cos(th);}
+   pts.push(X+lean*Y,BASE-Y);
+  }
+  const N=Math.ceil(LW/STEP)+3,ey=new Float32Array(N),M=pts.length/2;let j=0;
+  for(let i=0;i<N;i++){const x=(i-1)*STEP;while(j<M-2&&pts[2*j+2]<x)j++;const x0=pts[2*j],y0=pts[2*j+1],x1=pts[2*j+2],y1=pts[2*j+3];ey[i]=y0+(y1-y0)*clamp((x-x0)/((x1-x0)||1));}
+  return ey;
+ }
+ function analyse(ey,STEP){
+  const N=ey.length,sl=new Float32Array(N),lit=new Float32Array(N),hh=new Float32Array(N);let lo=1e9,hi=-1e9;
+  for(let i=0;i<N;i++){if(ey[i]<lo)lo=ey[i];if(ey[i]>hi)hi=ey[i];}
+  for(let i=0;i<N;i++){const s=(ey[Math.min(N-1,i+2)]-ey[Math.max(0,i-2)])/(4*STEP);sl[i]=s;lit[i]=clamp((.8-.6*s)/Math.sqrt(1+s*s));hh[i]=(hi-ey[i])/((hi-lo)||1);}
+  const crests=[];
+  for(let i=8;i<N-8;i++){if(hh[i]<.6)continue;let top=true;for(let j=i-14;j<=i+14;j++)if(j!==i&&j>=0&&j<N&&(ey[j]<ey[i]||(ey[j]===ey[i]&&j<i))){top=false;break;}if(top)crests.push({i,x:(i-1)*STEP,y:ey[i],f:(hh[i]-.6)/.4});}
+  const at=(arr,x)=>{const f=x/STEP+1;let i=Math.floor(f);if(i<0)i=0;if(i>N-2)i=N-2;const t=clamp(f-i);return arr[i]+(arr[i+1]-arr[i])*t;};
+  return {sl,lit,hh,crests,at};
+ }
+ function crestPath(ctx,ey,STEP,bottom,jit=0){ctx.beginPath();ctx.moveTo(-STEP,ey[0]);for(let i=1;i<ey.length;i++)ctx.lineTo((i-1)*STEP,ey[i]+(jit?(noise(i*.37,5.3)-.5)*jit:0));ctx.lineTo((ey.length-2)*STEP,bottom);ctx.lineTo(-STEP,bottom);ctx.closePath();}
+ const NAVY=[8,16,70],DEEP=[13,30,130],BLUE=[24,52,212],ULTRA=[56,92,226],SKY=[164,182,236],GLOW=[70,156,232],FOAM=[244,244,240],FOAMSH=[150,166,214],HAZE=[196,206,236];
+ return function*(dir,tone,W,H,C){
+  const LW=W*1.8,ch=H+C,BASE=64,STEP=2,sc=Math.min(1.5,(devicePixelRatio||1)*.6);
+  const cv=document.createElement('canvas');cv.width=Math.round(LW*sc);cv.height=Math.round(ch*sc);cv.className='tide-paint';
+  const ctx=cv.getContext('2d');ctx.scale(sc,sc);ctx.lineCap='round';ctx.lineJoin='round';
+  const ey=crestLine(LW,BASE,dir,W,STEP),N=ey.length,{sl,lit,hh,crests,at}=analyse(ey,STEP);
+  const hz=c=>mix(HAZE,c,tone);
+  yield;
+  const foamM=(x,d)=>{let m=0;for(const c of crests){const u=(x-c.x)*dir,len=24+44*c.f;if(u<-12||u>len)continue;const w=(u+12)/(len+12),depth=(5+20*c.f)*Math.pow(Math.sin(Math.PI*Math.min(1,w*1.1)),.6)*(.5+1*noise(x/7+c.i*3,d/6));if(d<depth)return 1;}return m;};
+  // 参考色：浪尖一带亮，朝光的坡接住天光，前坡浪尖下透光，往下沉成深蓝
+  const ref=(x,d)=>{const l=at(lit,x),s=at(sl,x),h=at(hh,x);
+   let v=.68-.32*ss(2,64,d)-.1*ss(64,230,d);
+   v+=.44*(l-.52)*Math.exp(-d/45);
+   v+=.07*Math.sin(d/38+3*noise(x/160,d/300))*ss(90,200,d);
+   v+=.14*(noise(x/200,d/180)-.5)*ss(50,260,d)+.1*(noise(x/50,d/28)-.5);
+   let c=v<.18?mix(NAVY,DEEP,clamp(v/.18)):v<.42?mix(DEEP,BLUE,(v-.18)/.24):v<.64?mix(BLUE,ULTRA,(v-.42)/.22):mix(ULTRA,SKY,clamp((v-.64)/.3));
+   const g=h*clamp(s*dir*2.4)*Math.exp(-(((d-18)/14)**2));if(g>0)c=mix(c,GLOW,clamp(g*.8));
+   return c;};
+  // 笔势：浪尖顺着浪线，高浪头底下往前下方滑，深处懒懒地横着走
+  const flow=(x,d)=>{const s=at(sl,x);let a=Math.atan(s*Math.exp(-d/60)),sp=0;
+   for(const c of crests){const u=(x-c.x)*dir;if(u>-10&&u<90)sp=Math.max(sp,c.f*Math.exp(-(((u-24)/32)**2)));}
+   return a+dir*.75*sp*ss(4,26,d)*(1-ss(70,160,d))+.5*(noise(x/110+3,d/80)-.5)*ss(60,220,d);};
+  const col=(x,d)=>{let c=ref(x,d);const r=Math.random();if(r<.06)c=mix(c,ULTRA,.18);else if(r<.09)c=mix(c,GLOW,.14);else if(r<.12)c=mix(c,NAVY,.16);const k=1+rnd(-.035,.035);return [c[0]*k,c[1]*k,c[2]*k];};
+  // 一笔：沿笔势走几段，两头收尖（不是方头），半透明叠色；有的笔留一道亮棱和两道笔毛痕
+  const stroke=(x,y,len,wid,c,a,ridge)=>{const n=len>20?5:3,px=new Float32Array(n+1),py=new Float32Array(n+1);let cx=x-Math.cos(flow(x,y-at(ey,x)))*len/2,cy=y-Math.sin(flow(x,y-at(ey,x)))*len/2;px[0]=cx;py[0]=cy;const hl=len/n;
+   for(let i=1;i<=n;i++){const ang=flow(cx,cy-at(ey,cx))+rnd(-.05,.05);cx+=Math.cos(ang)*hl;cy+=Math.sin(ang)*hl;px[i]=cx;py[i]=cy;}
+   const nxs=new Float32Array(n+1),nys=new Float32Array(n+1);
+   for(let i=0;i<=n;i++){const j0=Math.max(0,i-1),j1=Math.min(n,i+1),dx=px[j1]-px[j0],dy=py[j1]-py[j0],l=Math.hypot(dx,dy)||1;nxs[i]=-dy/l;nys[i]=dx/l;}
+   const tw=i=>wid/2*Math.pow(Math.sin(Math.PI*(i/n*.9+.05)),.6);
+   ctx.fillStyle=rgb(hz(c),a);ctx.beginPath();ctx.moveTo(px[0]+nxs[0]*tw(0),py[0]+nys[0]*tw(0));
+   for(let i=1;i<=n;i++)ctx.lineTo(px[i]+nxs[i]*tw(i),py[i]+nys[i]*tw(i));
+   for(let i=n;i>=0;i--)ctx.lineTo(px[i]-nxs[i]*tw(i),py[i]-nys[i]*tw(i));ctx.closePath();ctx.fill();
+   if(wid>4){ctx.lineCap='round';for(let k=0;k<2;k++){const o=rnd(-.3,.3),t=rnd(-.18,.18);ctx.lineWidth=rnd(.5,1.2);ctx.strokeStyle=rgb(hz(t>0?mix(c,SKY,t):mix(c,NAVY,-t)),a*rnd(.4,.75));ctx.beginPath();const i0=Math.floor(rnd(0,n/2)),i1=Math.ceil(rnd(n/2,n));for(let i=i0;i<=i1;i++){const ww=tw(i)*2*o;i===i0?ctx.moveTo(px[i]+nxs[i]*ww,py[i]+nys[i]*ww):ctx.lineTo(px[i]+nxs[i]*ww,py[i]+nys[i]*ww);}ctx.stroke();}}
+   if(ridge){const sgn=nys[0]<0?1:-1;ctx.lineCap='round';ctx.lineWidth=.8;ctx.strokeStyle=rgb(hz(mix(c,SKY,.45)),.5*a);ctx.beginPath();for(let i=1;i<n;i++){const ww=tw(i)*.8*sgn;i===1?ctx.moveTo(px[i]+nxs[i]*ww,py[i]+nys[i]*ww):ctx.lineTo(px[i]+nxs[i]*ww,py[i]+nys[i]*ww);}ctx.stroke();}};
+  const dab=(x,y,ang,L,w,c,a)=>{ctx.lineWidth=w;ctx.strokeStyle=rgb(hz(c),a);ctx.beginPath();ctx.moveTo(x-Math.cos(ang)*L/2,y-Math.sin(ang)*L/2);ctx.lineTo(x+Math.cos(ang)*L/2,y+Math.sin(ang)*L/2);ctx.stroke();};
+  // 投在身后那层上的软影
+  ctx.save();crestPath(ctx,ey,STEP,BASE+60);ctx.shadowColor='rgba(4,12,60,.16)';ctx.shadowBlur=12;ctx.shadowOffsetY=-4;ctx.fillStyle=rgb(hz(DEEP));ctx.fill();ctx.restore();
+  ctx.save();crestPath(ctx,ey,STEP,ch+2,1.6);ctx.clip();
+  // 底色
+  const top=BASE-30,fx=4,fw=Math.ceil((LW+8)/fx)+1,fh=Math.ceil((ch-top)/fx)+1,off=document.createElement('canvas');off.width=fw;off.height=fh;
+  const octx=off.getContext('2d'),img=octx.createImageData(fw,fh),D=img.data;
+  for(let j=0;j<fw;j++){const x=j*fx-4,e=at(ey,x);for(let k=0;k<fh;k++){const c=hz(ref(x,Math.max(0,top+k*fx-e))),o=(k*fw+j)*4;D[o]=c[0];D[o+1]=c[1];D[o+2]=c[2];D[o+3]=255;}if(j%24===23)yield;}
+  octx.putImageData(img,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(off,-4,top,fw*fx,fh*fx);
+  // 一遍大笔，深处稀
+  for(let y=top;y<ch;){const deep=y-BASE>220,dy=deep?17:12,dx=deep?26:17;
+   for(let x=-10;x<LW+10;x+=dx){const px=x+rnd(-dx/2,dx/2),py=y+rnd(-dy/2,dy/2),d=py-at(ey,px);if(d<2)continue;
+    stroke(px,py,deep?rnd(50,90):rnd(32,56),deep?rnd(10,16):rnd(8,12),col(px,d),rnd(.4,.7),Math.random()<(deep?.1:.22));}
+   y+=dy;yield;}
+  // 二遍中笔：上面两百来像素
+  for(let y=top;y<BASE+210;y+=8){for(let x=-6;x<LW+6;x+=12){const px=x+rnd(-6,6),py=y+rnd(-4,4),d=py-at(ey,px);if(d<1||d>200)continue;
+   stroke(px,py,rnd(18,34),rnd(4,7),col(px,d),rnd(.45,.75)*(1-ss(140,200,d)*.5),Math.random()<.25);}yield;}
+  // 三遍小笔：浪尖一带
+  for(let y=top;y<BASE+60;y+=4){for(let x=-4;x<LW+4;x+=6){const px=x+rnd(-3,3),py=y+rnd(-2,2),d=py-at(ey,px);if(d<.5||d>48)continue;
+   stroke(px,py,rnd(9,16),rnd(2,3.4),col(px,d),rnd(.55,.85),Math.random()<.2);}yield;}
+  // 朝光的浪背上几点天光
+  ctx.lineCap='round';
+  for(let k=0;k<LW/390*60;k++){const x=rnd(0,LW),d=Math.pow(Math.random(),2.2)*300+4;if(at(lit,x)<.62&&Math.random()<.85)continue;const y=at(ey,x)+d;dab(x,y,flow(x,d),rnd(3,9),rnd(.7,1.4),mix(SKY,FOAM,rnd(0,.5)),rnd(.25,.6));}
+  yield;
+  // 浪花往前下方拖出去的碎沫
+  for(const c of crests){const len=24+44*c.f;for(let k=0;k<3+6*c.f;k++){let x=c.x+rnd(0,len)*dir,d=rnd(4,10+14*c.f);const n=Math.round(rnd(14,32));
+   for(let i=0;i<n;i++){const fade=1-i/n,ang=flow(x,d);if(Math.random()<.8)dab(x+rnd(-2.5,2.5),at(ey,x)+d+rnd(-2,2),ang+rnd(-.5,.5),rnd(2,6)*fade+1,rnd(.8,2.2),mix(FOAM,SKY,rnd(.1,.5)),rnd(.25,.65)*fade);
+    const st=rnd(2.5,4.5);x+=Math.cos(ang)*st;d+=Math.abs(Math.sin(ang))*st+rnd(.4,1.4);}}yield;}
+  ctx.restore();
+  // 浪尖亮边：朝光处
+  ctx.lineCap='butt';for(let i=0;i<N-1;i++){const l=lit[i];if(l<.55)continue;const t=(l-.55)/.45;ctx.strokeStyle=rgb(hz(mix(SKY,FOAM,t)),.25+.45*t);ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo((i-1)*STEP,ey[i]+.5);ctx.lineTo(i*STEP,ey[i+1]+.5);ctx.stroke();}
+  yield;
+  // 浪头的厚浪花：在浪头的形状里撒笔，下面灰蓝、上面亮白，中间留几处蓝缝
+  ctx.lineCap='round';
+  for(const c of crests){const len=24+44*c.f,depth=5+20*c.f;
+   for(let pass=0;pass<3;pass++){const n=[90,120,14][pass]*c.f+[24,30,3][pass];
+    for(let k=0,tries=0;k<n&&tries<n*6;tries++){const u=rnd(-12,len),x=c.x+u*dir,d=rnd(-2,depth*1.5);if(!foamM(x,Math.max(0,d)))continue;k++;
+     const y=at(ey,x)+d,ang=flow(x,Math.max(0,d))+rnd(-.7,.7),rel=clamp(d/depth);
+     if(pass===0)dab(x,y,ang,rnd(4,10),rnd(2,4.5),mix(FOAMSH,SKY,rnd(0,.5)),rnd(.75,.95));
+     else if(pass===1){if(rel>.75&&Math.random()<.6)continue;dab(x-dir*rnd(0,2),y-rnd(0,2),ang,rnd(3,8),rnd(1.6,3.6),mix(FOAM,SKY,rnd(0,.3)*rel),rnd(.8,1));}
+     else dab(x,y,ang,rnd(2,5),rnd(1.5,3),mix(FOAMSH,DEEP,rnd(.3,.7)),rnd(.35,.6));}}
+   // 水雾和飞沫
+   const mx=c.x+12*dir,my=c.y-4,R=18+16*c.f,g=ctx.createRadialGradient(mx,my,0,mx,my,R);g.addColorStop(0,rgb(hz(FOAM),.22*c.f+.06));g.addColorStop(1,rgb(hz(FOAM),0));ctx.fillStyle=g;ctx.beginPath();ctx.arc(mx,my,R,0,7);ctx.fill();
+   for(let k=0;k<22*c.f+6;k++){const x=c.x+rnd(-6,26)*dir,h=Math.pow(Math.random(),1.5)*(8+14*c.f);ctx.fillStyle=rgb(hz(FOAM),rnd(.4,.85));ctx.beginPath();ctx.arc(x,at(ey,x)-1-h,rnd(.4,1.3),0,7);ctx.fill();}yield;}
+  return cv;
+ };
+ })();
+ // 四层：后面的层淡（空气感），最前一层最浓；一层往右一层往左。
+ // 待在首页闲着时（开屏放完、不在转场里）分小段在后台画好，每段 8ms 左右，首页的动画照常走；点开相册时直接拿走，没画完的当场补完。
+ // 离开首页（去对话、设置）就扔掉，省内存；回到首页再画一套新的，所以每次打开的浪都不一样。
+ const tideSpecs=[{dir:1,tone:.5},{dir:-1,tone:.66},{dir:1,tone:.82},{dir:-1,tone:1}],TIDE_C=130;
+ const tide={w:0,h:0,r:0,layers:[],gen:null,timer:0,later:0};
+ const tideFits=()=>tide.w===innerWidth&&tide.r===(devicePixelRatio||1)&&Math.abs(tide.h-innerHeight)<160;
+ function tideReset(){clearTimeout(tide.timer);tide.timer=0;tide.gen=null;tide.layers=[];tide.w=innerWidth;tide.h=innerHeight;tide.r=devicePixelRatio||1;}
+ function tideStep(){const s=tideSpecs[tide.layers.length];tide.gen??=tideArt(s.dir,s.tone,tide.w,tide.h,TIDE_C);const r=tide.gen.next();if(r.done){tide.layers.push(r.value);tide.gen=null;}}
+ const tideSoon=ms=>{clearTimeout(tide.later);tide.later=setTimeout(tidePrep,ms);};
+ function tidePrep(){
+  clearTimeout(tide.later);tide.later=0;
+  if(tide.timer||!window.gsap||!motionAllowed())return;
+  const run=()=>{tide.timer=0;
+   if(current!=='home')return;
+   if(transitionLayer||document.getElementById('main')?.inert){tideSoon(1500);return;}
+   if(!tideFits())tideReset();
+   const t=performance.now();
+   while(tide.layers.length<tideSpecs.length&&performance.now()-t<8)tideStep();
+   if(tide.layers.length<tideSpecs.length)tide.timer=setTimeout(run,12);
+  };
+  if(!tideFits())tideReset();
+  if(tide.layers.length<tideSpecs.length)tide.timer=setTimeout(run,0);
+ }
+ function tideTake(){clearTimeout(tide.timer);tide.timer=0;clearTimeout(tide.later);tide.later=0;if(!tideFits())tideReset();
+  while(tide.layers.length<tideSpecs.length)tideStep();
+  const art=tide.layers;tide.layers=[];return art;}
  function transitionRoom(id){
   if(!room[id]||transitionLayer)return;
   if(!window.gsap||!motionAllowed()){commitRoom(id);return;}
@@ -43,17 +191,21 @@
    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 390 844');svg.setAttribute('preserveAspectRatio','none');svg.classList.add('weave-lines');for(let i=0;i<18;i++){const p=document.createElementNS(svg.namespaceURI,'path');const y=80+i*39;p.setAttribute('d',`M-20 ${y}C110 ${y-65} 270 ${y+65} 410 ${y}`);svg.append(p);}layer.append(svg);
    tl.fromTo(svg.children,{drawSVG:0},{drawSVG:'100%',stagger:.016,duration:.45},0).to(paper,{opacity:1,duration:.2},.27).call(commit,[],.55).to(paper,{opacity:0,duration:.38},.57).to(svg.children,{drawSVG:'100% 100%',stagger:.01,duration:.4},.58);
   }else if(id==='echo'){
-   // 03 进相册：蓝色潮水从底下涨满整屏，换页，再退下去
-   const wave='<svg class="tide-wave" viewBox="0 0 780 60" preserveAspectRatio="none"><path d="M0 30Q97.5 4 195 30T390 30T585 30T780 30V60H0Z"/></svg>';
-   const tides=['tide tide-back','tide tide-front'].map(c=>{const t=htmlNode('div',c);t.innerHTML=wave+'<div class="tide-body"></div>';layer.append(t);return t;});
-   const crests=tides.map(t=>t.querySelector('.tide-wave'));
-   const roll=gsap.to(crests,{xPercent:-50,duration:1.1,ease:'none',repeat:-1});layer._roll=roll;
-   tl.eventCallback('onComplete',()=>{roll.kill();transitionLayer?.remove();transitionLayer=null;transitionTL=null;});
-   tl.fromTo(tides[0],{yPercent:104},{yPercent:0,duration:.8,ease:'sine.inOut'},0)
-    .fromTo(tides[1],{yPercent:108},{yPercent:0,duration:.8,ease:'sine.inOut'},.1)
-    .call(commit,[],.92)
-    .to(tides[1],{yPercent:108,duration:.7,ease:'sine.inOut'},1)
-    .to(tides[0],{yPercent:104,duration:.7,ease:'sine.inOut'},1.08);
+   // 03 进相册：四层浪一层从左、一层从右，交替着往上压，盖满整屏后换页，再从最前一层起往各自来的方向退下去。
+   // 画一般在首页时已经画好；没画完的要在 tideTake 里当场补完，所以先停住时间线，拿到画再从头放。
+   tl.pause();
+   const W=innerWidth,H=innerHeight,C=TIDE_C,art=tideTake();
+   const layers=art.map(cv=>{const el=htmlNode('div','tide');el.style.top=-C+'px';el.style.height=`calc(100% + ${C}px)`;el.append(cv);layer.append(el);return el;});
+   layers.forEach((el,i)=>{const at=i*.06,d=tideSpecs[i].dir;
+    tl.fromTo(el,{y:H+C},{y:0,duration:.72,ease:'power2.inOut'},at)
+     .fromTo(el,{x:-d*W*.34},{x:0,duration:.72,ease:'power3.out'},at);
+   });
+   tl.call(commit,[],.93);
+   layers.slice().reverse().forEach((el,i)=>{const at=.98+i*.05,d=tideSpecs[layers.length-1-i].dir;
+    tl.to(el,{y:H+C,duration:.66,ease:'power2.inOut'},at)
+     .to(el,{x:-d*W*.3,duration:.66,ease:'power2.in'},at);
+   });
+   tl.play(0);
   }else{
    // 04 进未寄信：中缝咬合的两片纸盖上来，拉头从上往下拉开成 V，再往两边分开
    const L=htmlNode('div','zip-half zip-l'),R=htmlNode('div','zip-half zip-r'),pull=htmlNode('div','zip-pull');
@@ -74,6 +226,10 @@
  }
  showScene=transitionRoom;
  window.addEventListener('between:view',()=>{if(!committing){cleanupTransition();activeCleanup();activeCleanup=()=>{};}});
+ window.addEventListener('between:view',e=>{if(e.detail==='home')tideSoon(1800);else{clearTimeout(tide.later);tide.later=0;tideReset();}});
+ window.addEventListener('resize',()=>{if(!tideFits()&&!transitionLayer){tideReset();tideSoon(1500);}});
+ document.querySelector('.specimen.echo')?.addEventListener('pointerdown',tidePrep,{passive:true});
+ tideSoon(3000);
 // PRESENCE — the 在场 page: his latest status, the time in Tokyo, and his earlier statuses.
  function presenceRoom(root){activeCleanup=window.betweenPresence?.mount(root)||(()=>{});}
  // PHOTOS IN WORDS — scenes he kept in writing.

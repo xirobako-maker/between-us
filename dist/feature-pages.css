@@ -107,13 +107,9 @@
 @media(min-width:700px){.feature-page{min-height:calc(100svh - 90px)}}
 @media(max-width:350px){.feature-page{padding-left:19px;padding-right:19px}.feature-header h1{font-size:max(var(--font-min, 8px), round(nearest, calc((31px) * var(--type-scale, 1)), 4px), round(nearest, calc((31px) * var(--type-scale, 1) * var(--font-boost, 1) + var(--font-add, 0px)), var(--font-step, 4px)))}.music-disc-stage{height:215px}}
 
-/* 03 进相册：蓝潮涨满再退（后一层浅、先到，前一层克莱因蓝） */
-.tide{position:absolute;left:0;right:0;top:0;height:100%;will-change:transform}
-.tide-wave{position:absolute;left:0;top:-38px;width:200%;height:40px;display:block}
-.tide-body{position:absolute;inset:0}
-.tide-back .tide-wave path{fill:#8fa3f0}.tide-back .tide-body{background:#8fa3f0}
-.tide-front .tide-wave path{fill:var(--blue)}.tide-front .tide-body{background:var(--blue)}
-.tide-front .tide-wave{top:-30px;height:32px;transform:translateX(-12%)}
+/* 03 进相册：四层油画浪左右交替往上压（后面的先到）。每层是一块画好的 canvas，比屏幕宽，顶上多出浪头那一截（位置由脚本给） */
+.tide{position:absolute;left:-40%;width:180%;will-change:transform}
+.tide-paint{position:absolute;inset:0;width:100%;height:100%;display:block}
 /* 04 进未寄信：拉链 */
 .zip-half{position:absolute;inset:0;background:var(--paper);will-change:clip-path,transform}
 .zip-l{background:linear-gradient(90deg,transparent calc(50% - 7px),var(--blue) calc(50% - 7px) calc(50% - 6px),transparent calc(50% - 6px)),repeating-linear-gradient(180deg,transparent 0 5px,var(--ink,#242522) 5px 8px) calc(50% - 5px) 0/5px 100% no-repeat,var(--paper)}
