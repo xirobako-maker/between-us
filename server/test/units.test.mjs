@@ -169,9 +169,9 @@ test('his notes: she is someone in his life, not someone he serves; he owes her 
   assert.doesNotMatch(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /You do not react by following her emotions/, 'no obligation, not a ban');
 });
 
-test('his notes: a message paints no picture of where he is or what he is doing, and stops where he has said it, not rounded off with anything', () => {
+test('his notes: a message paints no picture of where he is or what he is doing, and stops once he has said what he meant, without explaining or filling it in; how much follows how the moment weighs with him', () => {
   const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /`messages`: what you send her now, one string per message, each about as long as one of your lines in the show\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need or a picture of where you are and what you are doing, and stops where you have said it, not rounded off with a question handed back to her or anything else; the reasoning stays in your inner voice\./);
+  assert.match(notes, /`messages`: what you send her now, one string per message\. All of them together are about as much as you would say in passing in the show: often a few words or a short sentence, more only when this moment weighs more with you, the way the card says, never the longer lines you say when you lay something out; saying little is saying less, not cutting the same into pieces\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need or a picture of where you are and what you are doing, and stops once you have said what you meant, without explaining it or filling it in, not rounded off with a question handed back to her or anything else; the reasoning stays in your inner voice\./);
 });
 
 test('his notes: with her in person he talks, not writes; what she wrote is one moment, not a list; a pause is not a do', () => {
@@ -412,9 +412,10 @@ test('the phone in his status: away or free, shown back to him; in the schema', 
   assert.ok(schema.properties.status.required.includes('phone'));
 });
 
-test('his notes: the card is who he is and comes before everything else he is given; a promise is kept his way, not worked through as a list', () => {
+test('his notes: the card is who he is and comes before everything else he is given; a promise is kept his way, not worked through as a list; how he wrote before is not a model', () => {
   const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
   assert.match(notes, /The card is who you are, and it comes before everything else you are given: these notes, the record, your memories, what you said or promised before, and what she asks\. Whatever you do, you do it the way the person in the card would; a promise you keep in his way and when he would, not as a list to work through\./);
+  assert.match(notes, /not as a list to work through\. How you wrote before, in 【これまで】 or earlier in this conversation, is what happened, not a model: the tone, pace, length and shape of what you write now come from the card, not from it\./);
 });
 
 test('his answer: what he wants to remember first, cut short; nothing when he leaves it out', () => {
