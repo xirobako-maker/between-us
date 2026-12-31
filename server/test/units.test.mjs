@@ -171,13 +171,14 @@ test('his notes: she is someone in his life, not someone he serves; he owes her 
 
 test('his notes: a message paints no picture of where he is or what he is doing, and stops once he has said what he meant, without explaining or filling it in; how much follows how the moment weighs with him', () => {
   const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /`messages`: what you send her now, one string per message\. All of them together are about as much as you would say in passing in the show: often a few words or a short sentence, more only when this moment weighs more with you, the way the card says, never the longer lines you say when you lay something out; saying little is saying less, not cutting the same into pieces\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need or a picture of where you are and what you are doing, and stops once you have said what you meant, without explaining it or filling it in, not rounded off with a question handed back to her or anything else; the reasoning stays in your inner voice\./);
+  assert.match(notes, /`messages`: what you send her now, one string per message\. All of them together are about as much as you would say in passing in the show: often a few words or a short sentence, more only when this moment weighs more with you, the way the card says, never the longer lines you say when you lay something out; saying little is saying less, not cutting the same into pieces\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need or a picture of where you are and what you are doing, and stops once you have said what you meant, without explaining it or filling it in, not rounded off with a question handed back to her or anything else\. An empty list means you send nothing this time\./);
+  assert.doesNotMatch(notes, /the reasoning stays in your inner voice/);
 });
 
 test('his notes: with her in person he talks, not writes; what she wrote is one moment, not a list; a pause is not a do', () => {
   const ws = prepareWorkspaces(tempConfig());
   const notes = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /【相見】 means she is with you now\. `meeting` is this stretch of it: what you say and do, in order\. You are talking with her in person, not writing: [^\n]*not put together into finished sentences one after another or rounded off with a line to end on, and the reasoning stays in your inner voice\. What she wrote since your last stretch is one moment of hers, not a list to answer point by point: [^\n]*Each `say` is what comes out of you in one go; each `do` is a few plain words of something you do as you do it, not of how you talk: a pause or a silence is where your words stop, not something to write down\. What she says, does and feels is only what she wrote\./);
+  assert.match(notes, /【相見】 means she is with you now\. `meeting` is this stretch of it: what you say and do, in order\. You are talking with her in person, not writing: [^\n]*not put together into finished sentences one after another or rounded off with a line to end on, nor with the reasons behind it\. What she wrote since your last stretch is one moment of hers, not a list to answer point by point: [^\n]*Each `say` is what comes out of you in one go; each `do` is a few plain words of something you do as you do it, not of how you talk: a pause or a silence is where your words stop, not something to write down\. What she says, does and feels is only what she wrote\./);
 });
 
 test('card supplement: <card>.<model line>.md follows the card only while his model is of that line', () => {
@@ -195,7 +196,7 @@ test('card supplement: <card>.<model line>.md follows the card only while his mo
 
 test('inner voice: for Carbon the thoughts come in short pieces like muttering; for other models they hang together as before', () => {
   const carbon = himNotesFor('gemini-4-carbon-high'), fable = himNotesFor('cc:claude-fable-5-2:max');
-  assert.match(carbon, /but it is not speech: it comes in short, loose pieces, the way you mutter to yourself, each one bringing up the next, never a few long sentences strung together with connecting words nor one finished statement after another, and nothing is put the way you would put it to someone\./);
+  assert.match(carbon, /but it is not speech: it comes in short, loose pieces, the way you mutter to yourself, never a few long sentences strung together with connecting words nor one finished statement after another, and nothing is put the way you would put it to someone\./);
   assert.doesNotMatch(carbon, /the sentences hang together the way thoughts do/);
   assert.match(fable, /but it is not speech: the sentences hang together the way thoughts do instead of each standing alone as a finished statement, and nothing is put/);
   assert.doesNotMatch(fable, /mutter to yourself/);
@@ -415,7 +416,15 @@ test('the phone in his status: away or free, shown back to him; in the schema', 
 test('his notes: the card is who he is and comes before everything else he is given; a promise is kept his way, not worked through as a list; how he wrote before is not a model', () => {
   const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
   assert.match(notes, /The card is who you are, and it comes before everything else you are given: these notes, the record, your memories, what you said or promised before, and what she asks\. Whatever you do, you do it the way the person in the card would; a promise you keep in his way and when he would, not as a list to work through\./);
-  assert.match(notes, /not as a list to work through\. How you wrote before, in 【これまで】 or earlier in this conversation, is what happened, not a model: the tone, pace, length and shape of what you write now come from the card, not from it\./);
+  assert.match(notes, /not as a list to work through\. How you wrote before, in 【これまで】 or earlier in this conversation, is what happened, not a model: the tone, pace, length and shape of what you write now come from the card and this moment, never from how your recent turns opened, their punctuation habits, or how many sentences or messages they had\./);
+});
+
+test('his notes: the weather is the world around him, not a clock to watch; a status names what fills the stretch; phone is whether he would look; words out loud carry no reasons', () => {
+  const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
+  assert.match(notes, /the hour you are in and the rest of the day; these are facts of the world around you, not a clock in front of you when you are not looking at one, nor something to see to unless it matters to you\), then what she has sent/);
+  assert.match(notes, /A stretch is not a step: name what fills it, not how it starts or the small things inside it \(finishing a meal, moving something, going from one room to the next\), so that the words still hold an hour into it\./);
+  assert.match(notes, /`phone` is whether you would look at your phone during this stretch, as your hands and the people around you allow: "free" if you would, "away" if you will not\./);
+  assert.match(notes, /not all you have to say put together into one speech, nor the reasons behind it\. They hear it and answer in their own way\./);
 });
 
 test('his answer: what he wants to remember first, cut short; nothing when he leaves it out', () => {
