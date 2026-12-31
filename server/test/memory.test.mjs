@@ -4,7 +4,7 @@ import http from 'node:http';
 import { createMemory, mergeMemories, tidyMemories } from '../memory.mjs';
 import { cleanHimOutput, createEngine } from '../rounds.mjs';
 import { createStore } from '../store.mjs';
-import { prepareWorkspaces } from '../prompts.mjs';
+import { prepareWorkspaces, himRecallTurn } from '../prompts.mjs';
 import { tempConfig, quiet } from './helpers.mjs';
 
 // A stand-in Ombre speaking MCP over Streamable HTTP (SSE-framed answers, like the real one can send).
@@ -118,35 +118,71 @@ test('his keep field: strings or objects, at most three, empty ones dropped', ()
   assert.deepEqual(cleanHimOutput({ messages: [] }).keep, []);
 });
 
-test('engine: memories about her message reach his turn; what he keeps is saved', async () => {
+test('engine: what surfaces reaches the first turn of a conversation only, each memory once; nothing is searched for him on its own; what he keeps is saved', async () => {
   const config = tempConfig({ ombreUrl: 'http://memory.test', ombreToken: 'x' });
   const store = createStore(config.dataDir);
-  const prompts = [], kept = [];
+  const prompts = [], kept = [], searched = [];
   let keptDay = '';
   const memory = {
     enabled: true,
-    recall: async q => (q.includes('ケーキ') ? '12/20 彼女はケーキが好きだと言った' : ''),
-    surface: async () => '矢野のこと\n\n12/20 彼女はケーキが好きだと言った',
+    recall: async q => { searched.push(q); return '12/20 彼女はケーキが好きだと言った'; },
+    surface: async () => '山田のこと\n\n12/20 彼女はケーキが好きだと言った\n\n山田のこと',
     keep: async (items, day) => { kept.push(...items); keptDay = day; return items; },
   };
   const runtime = {
     name: 'fake',
     async run(r) {
       prompts.push(r.prompt);
-      return { conversationId: 'c1', usage: { input_tokens: 100 }, structured: { messages: ['覚えてる'], status: { side: 'here', place: '研究室', doing: '読書', until: '23:00' }, keep: ['彼女はまたケーキの話をした'] } };
+      return { conversationId: 'c1', usage: { input_tokens: 100 }, structured: { messages: ['覚えてる'], status: { side: 'here', place: '部屋', doing: '読書', until: '23:00' }, keep: ['彼女はまたケーキの話をした'] } };
     },
   };
   const engine = createEngine({ config, store, runtime, workspaces: prepareWorkspaces(config), memory, log: quiet, delay: async () => {} });
   engine.addUserMessage('ケーキ食べたい');
   await new Promise(r => setTimeout(r, 60));
   await engine.idle();
-  assert.match(prompts[0], /【思い出すこと】\n矢野のこと\n\n12\/20 彼女はケーキが好きだと言った\n\n【/, 'first turn of a conversation: surfaced, then recalled, each memory once');
+  assert.match(prompts[0], /【思い出すこと】\n山田のこと\n\n12\/20 彼女はケーキが好きだと言った\n\n【/, 'first turn of a conversation: what surfaces, each memory once');
   await new Promise(r => setTimeout(r, 10));
   assert.deepEqual(kept, [{ content: '彼女はまたケーキの話をした' }]);
   assert.match(keptDay, /^\d{1,2}月\d{1,2}日（.）$/, 'kept with the day, on her clock');
-  engine.addUserMessage('おやすみ');
+  engine.addUserMessage('ケーキの話の続き');
   await new Promise(r => setTimeout(r, 60));
   await engine.idle();
-  assert.doesNotMatch(prompts[1], /思い出すこと/, 'nothing recalled, nothing surfaced mid-conversation: no block');
+  assert.doesNotMatch(prompts[1], /思い出すこと/, 'mid-conversation: nothing surfaces');
+  assert.deepEqual(searched, [], 'nothing is searched for him on its own, her words or not');
   engine.stop();
+});
+
+test('engine: when he wants to remember something, it is searched for with his words and given to him in the same turn; what he writes then is the turn', async () => {
+  const config = tempConfig({ ombreUrl: 'http://memory.test', ombreToken: 'x' });
+  const store = createStore(config.dataDir);
+  const runs = [], searched = [];
+  const memory = {
+    enabled: true,
+    recall: async q => { searched.push(q); return '（12月20日（日））彼女はケーキが好きだと言った'; },
+    surface: async () => '',
+    keep: async items => items,
+  };
+  const status = { side: 'here', place: '部屋', doing: '読書', until: '23:00' };
+  const answers = [
+    { inner_voice: '前に何か言っていた', messages: ['これは送らない'], status, recall: '彼女とケーキの話' },
+    { inner_voice: 'そうだった', messages: ['ケーキ、好きだったな'], status, recall: 'もう一度' },
+  ];
+  const runtime = {
+    name: 'fake',
+    async run(r) { runs.push(r); return { conversationId: 'c1', usage: { input_tokens: 100 }, structured: answers[Math.min(runs.length, answers.length) - 1] }; },
+  };
+  const engine = createEngine({ config, store, runtime, workspaces: prepareWorkspaces(config), memory, log: quiet, delay: async () => {} });
+  engine.addUserMessage('ケーキ食べたい');
+  await new Promise(r => setTimeout(r, 60));
+  await engine.idle();
+  assert.deepEqual(searched, ['彼女とケーキの話'], 'searched with his words, once a turn');
+  assert.equal(runs.length, 2);
+  assert.equal(runs[1].conversationId, 'c1', 'in the same conversation');
+  assert.equal(runs[1].prompt, '【思い出すこと】（「彼女とケーキの話」）\n（12月20日（日））彼女はケーキが好きだと言った\n\n（このターンの続き。思い出すのはここまで）');
+  assert.deepEqual(store.get('messages').filter(m => m.role === 'assistant').map(m => m.text), ['ケーキ、好きだったな'], 'what he wrote after remembering goes; what he wrote before does not');
+  engine.stop();
+});
+
+test('his recall turn: what came back, or that nothing did', () => {
+  assert.equal(himRecallTurn({ query: '山田の話', memories: '' }), '【思い出すこと】（「山田の話」）\n思い出せることは出てこない。\n\n（このターンの続き。思い出すのはここまで）');
 });

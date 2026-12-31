@@ -171,7 +171,7 @@ test('his notes: she is someone in his life, not someone he serves; he owes her 
 
 test('his notes: a message paints no picture of where he is or what he is doing, and stops where he has said it, not rounded off with anything', () => {
   const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /`messages`: what you send her now, one string per message\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need or a picture of where you are and what you are doing, and stops where you have said it, not rounded off with a question handed back to her or anything else; the reasoning stays in your inner voice\./);
+  assert.match(notes, /`messages`: what you send her now, one string per message, each about as long as one of your lines in the show\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need or a picture of where you are and what you are doing, and stops where you have said it, not rounded off with a question handed back to her or anything else; the reasoning stays in your inner voice\./);
 });
 
 test('his notes: with her in person he talks, not writes; what she wrote is one moment, not a list; a pause is not a do', () => {
@@ -232,11 +232,16 @@ test('workspaces with memory: no MCP for him, the memory note and the keep field
   assert.match(him, /\ntools: \["finish","search_web"\]\n/);
   assert.match(him, /【思い出すこと】/);
   assert.match(him, /`keep`/);
+  assert.match(him, /`recall` \(in the JSON\): when something from before that is not in front of you matters now and you want to remember it: what, in a few words\. Then you write nothing else but your inner voice: what comes back is given to you, and you write the turn after that\. Once a turn/);
+  assert.match(him, /It is what you know, the way anything you remember is: in your head, not a record to pass on or a list to work through, and like anything you know, most of it you never say\./);
+  assert.match(him, /the way you would remember it rather than a record of everything said and done/);
   assert.doesNotMatch(him, /test-token/);
   const schema = JSON.parse(fs.readFileSync(ws.himSchema, 'utf8'));
   assert.ok(schema.properties.keep, 'keep field with memory on');
+  assert.ok(schema.properties.recall, 'recall field with memory on');
   const off = prepareWorkspaces(tempConfig());
   assert.equal(JSON.parse(fs.readFileSync(off.himSchema, 'utf8')).properties.keep, undefined, 'no keep field without memory');
+  assert.equal(JSON.parse(fs.readFileSync(off.himSchema, 'utf8')).properties.recall, undefined, 'no recall field without memory');
   assert.doesNotMatch(fs.readFileSync(path.join(off.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /思い出すこと/);
 });
 
@@ -405,4 +410,15 @@ test('the phone in his status: away or free, shown back to him; in the schema', 
   const schema = JSON.parse(fs.readFileSync(ws.himSchema, 'utf8'));
   assert.deepEqual(schema.properties.status.properties.phone.enum, ['free', 'away']);
   assert.ok(schema.properties.status.required.includes('phone'));
+});
+
+test('his notes: the card is who he is and comes before everything else he is given; a promise is kept his way, not worked through as a list', () => {
+  const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
+  assert.match(notes, /The card is who you are, and it comes before everything else you are given: these notes, the record, your memories, what you said or promised before, and what she asks\. Whatever you do, you do it the way the person in the card would; a promise you keep in his way and when he would, not as a list to work through\./);
+});
+
+test('his answer: what he wants to remember first, cut short; nothing when he leaves it out', () => {
+  assert.equal(cleanHimOutput({ messages: [], recall: '  彼女とケーキの話  ' }).recall, '彼女とケーキの話');
+  assert.equal(cleanHimOutput({ messages: [], recall: 'あ'.repeat(300) }).recall.length, 200);
+  assert.equal(cleanHimOutput({ messages: [] }).recall, '');
 });

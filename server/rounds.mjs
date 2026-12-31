@@ -11,7 +11,7 @@
 // One turn at a time. Whatever arrives during a turn waits for the next one.
 import { EventEmitter } from 'node:events';
 import { newId } from './store.mjs';
-import { himTurn, worldTurn, recapBlock, worldRecordLine, mailLine } from './prompts.mjs';
+import { himTurn, himRecallTurn, worldTurn, recapBlock, worldRecordLine, mailLine } from './prompts.mjs';
 import { clampImportance, entryId as entryKey } from './world-memory.mjs';
 import { mergeMemories } from './memory.mjs';
 import { rollStretch } from './world-dice.mjs';
@@ -65,7 +65,9 @@ export function cleanHimOutput(raw) {
   const voice = clip(raw.inner_voice, 3000);
   // A voice message to her: the words he says, turned into sound by tts.mjs.
   const voiceNote = clip(raw.voice_note, 600);
-  return { voice, messages, voiceNote, status, wordPhoto, keep, say, send, mail, ...cleanMeetingOutput(raw) };
+  // Something from before he wants to remember first (rounds below search for it and ask him again).
+  const recall = clip(raw.recall, 200);
+  return { voice, messages, voiceNote, status, wordPhoto, keep, say, send, mail, recall, ...cleanMeetingOutput(raw) };
 }
 
 // How long the people there carry it (1–10), when the world gave it.
@@ -470,14 +472,10 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       const tz = zone();
       const happening = pendingAround.map(w => (w.kind ? `${clock(new Date(w.at), tz)} ${w.text}${w.toHim ? '（あなたに）' : ''}` : w.text)).join('\n');
       const received = pendingPhone.map(w => `${clock(new Date(w.at), tz)} ${w.from}「${w.text}」`).join('\n');
-      // What comes back to him: memories about what reached him this turn, and at the start of a new
-      // stretch of conversation also what surfaces on its own.
+      // What comes back to him on its own: what surfaces at the start of a new stretch of conversation (Ombre's breath, the way
+      // its author has a conversation begin, and atsumu did). Anything else he remembers when he tries to (his `recall`, below).
       let memories = '';
-      if (memory?.enabled) {
-        const recalled = await memory.recall([...newMessages.map(m => m.text), ...herMails.map(m => m.text), happening, received].join('\n'));
-        const surfaced = conversationId ? '' : await memory.surface();
-        memories = mergeMemories(surfaced, recalled);
-      }
+      if (memory?.enabled && !conversationId) memories = mergeMemories(await memory.surface());
       // 「相见」: an invitation of hers (through the app, so not while his phone is away), what came of invitations,
       // and the meeting itself with what she wrote since his last stretch. Remembered as shown, so that what
       // changes during his turn is told next time.
@@ -496,11 +494,25 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         recap: conversationId ? '' : recap(now),
         memories, meeting: meetingText,
       });
-      const result = await runtime.run({
+      let result = await runtime.run({
         workspace: workspaces.him, agent: workspaces.himAgent, prompt, conversationId,
         schemaFile: workspaces.himSchema, settingsFile: workspaces.settingsFile, model: config.modelHim,
       });
-      const out = cleanHimOutput(result.structured);
+      let out = cleanHimOutput(result.structured);
+      // He tried to remember something first (in atsumu he searched his memory himself): what comes back is given to him in the
+      // same conversation, and what he writes then is the turn. Once a turn.
+      let recalled = '';
+      if (memory?.enabled && out.recall) {
+        const back = await memory.recall(out.recall);
+        recalled = `recalls ${back ? back.split(/\n\s*\n/).filter(Boolean).length : 0}`;
+        const again = await runtime.run({
+          workspace: workspaces.him, agent: workspaces.himAgent, prompt: himRecallTurn({ query: out.recall, memories: back }),
+          conversationId: result.conversationId || conversationId,
+          schemaFile: workspaces.himSchema, settingsFile: workspaces.settingsFile, model: config.modelHim,
+        });
+        result = { ...again, conversationId: again.conversationId || result.conversationId || conversationId };
+        out = cleanHimOutput(again.structured);
+      }
       const started = !conversationId;
       // Saying something out loud to someone there, or sending them a message: the world answers soon, a few times in a row at most.
       const talking = out.say.length || (phone === 'open' && out.send.length);
@@ -591,7 +603,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       retried = false;
       const extras = [
         noteId ? 'a voice note' : '', out.mail && !hidden ? 'a mail' : '', out.say.length ? `says ${out.say.length}` : '', sent.length ? `sends ${sent.length}` : '', leftWaiting ? 'leaves someone waiting' : '',
-        dropped ? `${dropped} not delivered (phone reaches nothing)` : '', out.keep.length ? `keeps ${out.keep.length}` : '', meetingNote,
+        dropped ? `${dropped} not delivered (phone reaches nothing)` : '', out.keep.length ? `keeps ${out.keep.length}` : '', recalled, meetingNote,
       ].filter(Boolean);
       log.info?.(`[round] ${kind}: ${hidden ? 0 : out.messages.length} message(s)${extras.length ? `, ${extras.join(', ')}` : ''}, next ${state().nextWakeAt}`);
     } catch (error) {
