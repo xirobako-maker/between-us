@@ -169,9 +169,9 @@ test('his notes: she is someone in his life, not someone he serves; he owes her 
   assert.doesNotMatch(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /You do not react by following her emotions/, 'no obligation, not a ban');
 });
 
-test('his notes: a message stops where he has said it, not rounded off with a question handed back to her', () => {
+test('his notes: a message paints no picture of where he is or what he is doing, and stops where he has said it, not rounded off with anything', () => {
   const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /`messages`: what you send her now, one string per message\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need, and stops where you have said it, not rounded off with a question handed back to her; the reasoning stays in your inner voice\./);
+  assert.match(notes, /`messages`: what you send her now, one string per message\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need or a picture of where you are and what you are doing, and stops where you have said it, not rounded off with a question handed back to her or anything else; the reasoning stays in your inner voice\./);
 });
 
 test('his notes: with her in person he talks, not writes; what she wrote is one moment, not a list; a pause is not a do', () => {
@@ -213,7 +213,7 @@ test('his notes: the inner voice runs the way thinking goes and stays with what 
   const ws = prepareWorkspaces(tempConfig());
   const notes = fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
   assert.match(notes, /What is going through your head right now, the way thinking goes: one thought leads into the next through whatever it brings up, or stays turning on one thing\. It is the same Japanese you speak, no softer at the ends of sentences, but it is not speech: the sentences hang together the way thoughts do instead of each standing alone as a finished statement,/);
-  assert.match(notes, /so nothing in it is guarded or arranged: you think it, you do not compose it\. Your attention is uneven: you stay with what actually has hold of you now; background details in the input do not all need to be touched on, and leaving any message or action field empty later in the JSON needs no explanation here\./);
+  assert.match(notes, /No one hears it, it reaches no one and it is not written for a reader, so nothing in it is guarded, arranged or heightened for effect: you think it, you do not compose it\. Your attention is uneven: you stay with what actually has hold of you now; background details in the input do not all need to be touched on, and leaving any message or action field empty later in the JSON needs no explanation here\./);
   assert.match(notes, /You never explain to yourself what you already know \(who someone is, what happened, why it matters\), you just think about it; you do not echo back to yourself words you just heard, go back over what you just saw or heard, sort it into points and settle each one, give it a line to end on, or narrate what you are doing, where you are or how you look\. Usually it is short, and less when little is on your mind\./);
   assert.doesNotMatch(notes, /in the same voice you speak in|a few lines, fewer when/, 'his clipped way of talking carried into how he thinks');
   assert.doesNotMatch(notes, /broken off where they stop/, 'cut-off sentences became a device on every turn');

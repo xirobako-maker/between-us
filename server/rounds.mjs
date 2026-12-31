@@ -532,8 +532,10 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       const sent = phone === 'open' ? out.send.map(x => ({ at: now.toISOString(), kind: 'sent', to: x.to, text: x.text, deliveredAt: now.toISOString() })) : [];
       appendWorld([...said, ...sent]);
       // While his phone reaches nothing, what he writes on it stays with him: no status, photo, message or mail reaches her.
+      // Across and before his first game is through, nothing he sends reaches her (messages, voice notes, mail, word photos); where he
+      // is and his inner voice still show on her page as usual: he does not send her those.
       const hidden = phone === 'cut';
-      if (out.status) applyStatus(out.status, hidden);
+      if (out.status) applyStatus(out.status);
       if (out.wordPhoto) {
         const photo = { id: newId(), side: out.status?.side || store.get('presence').at(-1)?.side || 'here', ...out.wordPhoto, at: new Date().toISOString(), ...(hidden ? { hidden: true } : {}) };
         store.update('wordPhotos', list => [...list, photo]);
@@ -546,9 +548,9 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       // His inner voice for this turn, tied to the messages it led to, so a tap on one of them finds it. Before them, so it is there when they arrive.
       const messageIds = hidden ? [] : [...out.messages.map(() => newId()), ...(noteId ? [noteId] : [])];
       if (out.voice) {
-        const voice = { id: newId(), at: new Date().toISOString(), kind, side: out.status?.side || store.get('presence').at(-1)?.side || 'here', place: out.status?.place || store.get('presence').at(-1)?.place || '', text: out.voice, messageIds, ...(hidden ? { hidden: true } : {}) };
+        const voice = { id: newId(), at: new Date().toISOString(), kind, side: out.status?.side || store.get('presence').at(-1)?.side || 'here', place: out.status?.place || store.get('presence').at(-1)?.place || '', text: out.voice, messageIds };
         store.update('voices', list => [...list, voice].slice(-2000));
-        if (!hidden) events.emit('voice', voice);
+        events.emit('voice', voice);
       }
       if (!hidden) {
         for (const [i, text] of out.messages.entries()) {

@@ -122,7 +122,7 @@ test('messages back and forth stop after a few in a row too', async () => {
   assert.equal(calls('him').length, 3, 'the first turn and two answers');
 });
 
-test('across: his phone reaches nothing, then only her once he is through his first game', async () => {
+test('across: his phone reaches nothing (her page still shows where he is and his inner voice), then only her once he is through his first game', async () => {
   let worldSays = { link: 'cut' };
   const { store, engine, calls } = setup({
     world: () => worldSays,
@@ -136,8 +136,10 @@ test('across: his phone reaches nothing, then only her once he is through his fi
   assert.equal(store.get('worldLog').filter(w => w.kind === 'sent').length, 0);
   engine.addUserMessage('どこにいるの'); await wait(100); await engine.idle();
   assert.equal(calls('him').length, 1, 'her message does not start a turn');
-  assert.ok(store.get('presence').at(-1).hidden && store.get('wordPhotos').at(-1).hidden, 'kept for him, hidden from her page');
-  assert.ok(store.get('voices').at(-1).hidden, 'his inner voice while across is hidden from her page too');
+  assert.ok(!store.get('presence').at(-1).hidden, 'where he is shows on her page as usual');
+  assert.equal(store.get('presence').at(-1).side, 'there');
+  assert.ok(store.get('wordPhotos').at(-1).hidden, 'his word photo does not reach her');
+  assert.ok(!store.get('voices').at(-1).hidden, 'his inner voice while across shows on her page as usual');
   assert.deepEqual(store.get('voices').at(-1).messageIds, []);
   worldSays = { link: 'her', to_him: [{ time: '', from: '教授', text: '届くはずのない連絡', waits: false }] };
   engine.runNow('heartbeat'); await engine.idle();
