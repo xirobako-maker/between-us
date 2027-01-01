@@ -133,6 +133,7 @@ export function createServer(config, { runtime, log = console, fetchImpl } = {})
         meetings: engine.meetingsForHer(),
         link: engine.link,
         running: engine.running,
+        typing: engine.typing,
         nextWakeAt: config.heartbeat ? s.nextWakeAt : null,
         lastError: s.lastError,
       });

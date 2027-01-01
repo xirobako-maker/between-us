@@ -5,6 +5,8 @@
 //   heartbeat — the time he gave in `status.until` has come, or something the world set for later comes to him,
 //               or he has just said something out loud to someone there: the world takes a step first, then he does.
 //   world     — she wrote a mail to someone here: the world takes a step; he follows only if it reached him.
+//   later     — the time he gave in `later` has come: he had seen what came to his phone and left answering it till then.
+//               Not while his phone is away (the heartbeat at his `until` brings it) or while she is with him.
 //   meet      — she is with him (「相见」, meetings.mjs): she wrote in the meeting, it has just begun, or it has just
 //               ended without him. Her phone rules don't apply: she is in front of him. The world steps first only
 //               when its last step is a while ago. Her page shows his stretch as he wrote it.
@@ -67,7 +69,9 @@ export function cleanHimOutput(raw) {
   const voiceNote = clip(raw.voice_note, 600);
   // Something from before he wants to remember first (rounds below search for it and ask him again).
   const recall = clip(raw.recall, 200);
-  return { voice, messages, voiceNote, status, wordPhoto, keep, say, send, mail, recall, ...cleanMeetingOutput(raw) };
+  // When he means to come back to what he has seen on his phone and left for now (HH:MM).
+  const later = hhmm(raw.later);
+  return { voice, messages, voiceNote, status, wordPhoto, keep, say, send, mail, recall, later, ...cleanMeetingOutput(raw) };
 }
 
 // How long the people there carry it (1–10), when the world gave it.
@@ -105,10 +109,20 @@ export function wakeFromUntil(until, now = new Date(), tz) {
   return new Date(Math.min(Math.max(at.getTime(), now.getTime() + 10 * MIN), now.getTime() + 12 * 60 * MIN));
 }
 
+// When he comes back to what he left on his phone, from the "HH:MM" he gave: a time just passed means soon, not tomorrow.
+export function laterFrom(time, now = new Date(), tz) {
+  const at = nextTime(time, now, tz);
+  if (!at) return null;
+  if (at - now > 21 * 60 * MIN) return new Date(now.getTime() + MIN);
+  return new Date(Math.max(at.getTime(), now.getTime() + MIN));
+}
+
 export function createEngine({ config, store, runtime, workspaces, memory = null, worldMemory = null, weather = null, tts = null, log = console, delay = ms => new Promise(r => setTimeout(r, ms)) }) {
   const events = new EventEmitter();
   let worldTriedAt = 0; // when the world last stepped on its own (tick), tried or not
-  let running = false, stopped = false, replyTimer = null, wakeTimer = null, retryTimer = null, talkTimer = null, mailTimer = null, meetTimer = null, waitTimer = null, ticker = null, retried = false;
+  let running = false, stopped = false, replyTimer = null, wakeTimer = null, retryTimer = null, talkTimer = null, mailTimer = null, meetTimer = null, waitTimer = null, laterTimer = null, ticker = null, retried = false;
+  // His messages are going out (her page shows him typing): not while he reads, thinks, or leaves it for later.
+  let typing = false;
   // The world's next step is the one that follows up on someone he left waiting (what it has them do is marked, so it is not chased again).
   let followDue = false;
   const queue = new Set();
@@ -221,6 +235,17 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
   }
   // Her messages do not start a turn: his phone is away, or it reaches nothing at all.
   const holding = () => away() || link() === 'cut';
+  // The time he gave in `later` has come.
+  const laterDue = () => Boolean(state().laterAt && new Date(state().laterAt) <= Date.now());
+  // His `later` comes as a turn of its own at its time; while his phone is away the heartbeat at his `until` brings it, and while
+  // she is with him it waits for the meeting to end.
+  function scheduleLater() {
+    clearTimeout(laterTimer);
+    const at = state().laterAt;
+    if (stopped || !at || (laterDue() && (holding() || activeMeeting()))) return;
+    const ms = Math.max(1000, new Date(at) - Date.now());
+    laterTimer = setTimeout(() => enqueue('later'), Math.min(ms, 2 ** 31 - 1));
+  }
 
   function scheduleWake() {
     clearTimeout(wakeTimer);
@@ -240,20 +265,23 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     running = true;
     try {
       while (queue.size) {
-        const kind = ['heartbeat', 'meet', 'reply', 'world'].find(k => queue.has(k));
+        const kind = ['heartbeat', 'meet', 'reply', 'later', 'world'].find(k => queue.has(k));
         queue.delete(kind);
         if (kind === 'heartbeat') { queue.delete('reply'); queue.delete('world'); queue.delete('meet'); } // all of it rides along with the heartbeat
         if (kind === 'meet') queue.delete('reply'); // her messages ride along too
         if (kind === 'reply' && (!waitingForHim() || holding())) continue;
+        if (kind === 'later' && (!laterDue() || holding() || activeMeeting())) continue;
         if (kind === 'meet' && !meetPending()) continue;
         await round(kind);
       }
     } finally {
       running = false;
+      typing = false;
       events.emit('round', { running: false, error: state().lastError, link: link() });
       if (waitingForHim() && !holding()) scheduleReply(1500);
       if (meetPending()) scheduleMeet(1500);
       scheduleWake();
+      scheduleLater();
     }
   }
 
@@ -320,6 +348,8 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     const fresh = w => !since || w.at >= since;
     const said = worldLog.filter(w => w.kind === 'said' && fresh(w));
     const sent = worldLog.filter(w => w.kind === 'sent' && fresh(w));
+    // When he was on his phone since the last step (to her: what is on it stays his).
+    const phoneUse = (s.phoneUse || []).filter(p => !since || p.at >= since);
     // While she is with him, what she wrote there since the world's last step is shown with the meeting.
     const meeting = activeMeeting();
     const herThere = meeting ? worldLog.filter(w => w.kind === 'her' && w.meeting === meeting.id && fresh(w)) : [];
@@ -348,7 +378,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     const turn = {
       now, tz: zone(), lastWorldAt: since, dice, weather: weatherDay, weatherPlace: config.weatherPlace,
       lastStatus: presence.at(-1), earlierStatuses: presence.slice(-6, -1),
-      said, sent, unanswered, mails, dueLater, aheadLater,
+      said, sent, phoneUse, unanswered, mails, dueLater, aheadLater,
       link: link(), recentWorld: record, echo: worldEchoNote(record), remembered,
       meeting: worldMeetingBlock({ tz: zone(), meeting, herLines: herThere.map(w => ({ at: w.at, text: w.text })) }),
     };
@@ -487,12 +517,15 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       const shown = [...(shownInvite ? [[shownInvite.id, shownInvite.status]] : []), ...news.map(m => [m.id, m.status]), ...(meetingNow ? [[meetingNow.id, 'on']] : [])];
       const meetingText = himMeetingBlock({ now, tz, invite: shownInvite, invitePending: Boolean(shownInvite?.himKnows), news, meeting: meetingNow, herLines, opening });
       const weatherNow = weather?.enabled ? await weather.himLine(now, tz) : '';
+      // The time he gave in `later` has come: this turn is the one he left it for (not while she is with him).
+      const laterAt = state().laterAt;
+      const laterCame = !meetingNow && laterAt && new Date(laterAt) <= now ? laterAt : null;
       const prompt = himTurn({
         now, tz, lastRoundAt: state().lastRoundAt, newMessages, herMails, weather: weatherNow, weatherPlace: config.weatherPlace,
         happening, received, phoneNote: PHONE_NOTE[phone] || '',
         lastStatus: store.get('presence').at(-1),
         recap: conversationId ? '' : recap(now),
-        memories, meeting: meetingText,
+        memories, meeting: meetingText, later: laterCame ? clock(new Date(laterCame), tz) : '',
       });
       let result = await runtime.run({
         workspace: workspaces.him, agent: workspaces.himAgent, prompt, conversationId,
@@ -535,6 +568,8 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         lastUsage: result.usage || null,
         nextWakeAt: wakeFromUntil(out.status?.until, now, tz).toISOString(),
         talkChain,
+        // A new time replaces the one he had; the one whose turn this is is done; one still ahead stands.
+        laterAt: out.later ? laterFrom(out.later, now, tz).toISOString() : laterCame ? null : state().laterAt || null,
       });
       for (const [id, status] of shown) updateMeeting(id, m => ({ ...m, himKnows: status, ...(status === 'on' ? { himSeenUntil: herLines.at(-1)?.at || m.himSeenUntil || null } : {}) }));
       const meetingNote = applyMeeting(out, { now, tz, shownInvite, phone, around: meetingNow ? pendingAround.map(w => `${clock(new Date(w.at), tz)} ${w.text}`) : [] });
@@ -565,27 +600,36 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
         events.emit('voice', voice);
       }
       if (!hidden) {
+        // She sees him typing only now, as his messages go out, not while he read and thought.
+        if (out.messages.length || noteId) { typing = true; events.emit('round', { running: true, kind, typing: true }); }
+        const used = []; // when anyone there could see him on his phone
         for (const [i, text] of out.messages.entries()) {
-          if (i) await delay(Math.min(4000, 700 + text.length * 35));
+          await delay(Math.min(4000, 700 + text.length * 35));
           const message = { id: messageIds[i], role: 'assistant', text, date: new Date().toISOString() };
           store.update('messages', list => [...list, message]);
           events.emit('message', message);
+          if (!i) used.push({ at: message.date, what: 'type' });
         }
         if (noteId) {
-          if (out.messages.length) await delay(Math.min(4000, 700 + out.voiceNote.length * 35));
+          await delay(Math.min(4000, 700 + out.voiceNote.length * 35));
           const made = await sound;
           let audio = null;
           try { audio = made ? tts.keep(noteId, made) : null; } catch (error) { log.warn?.(`[voice] not kept: ${error.message}`); }
           const message = { id: noteId, role: 'assistant', text: out.voiceNote, date: new Date().toISOString(), ...(audio ? { audio } : {}) };
           store.update('messages', list => [...list, message]);
           events.emit('message', message);
+          used.push({ at: message.date, what: 'voice' });
         }
+        if (typing) { typing = false; events.emit('round', { running: true, kind, typing: false }); }
         if (out.mail) {
           const at = new Date().toISOString();
           const mail = { id: newId(), from: 'him', to: 'her', ...out.mail, date: at, sentAt: at, readAt: null };
           store.update('mails', list => [...list, mail]);
           events.emit('mail', mail);
+          used.push({ at, what: 'mail' });
         }
+        // The people there see him on his phone, never what is on it: the world's next step is told when.
+        if (used.length) setState({ phoneUse: [...(state().phoneUse || []), ...used].slice(-40) });
       }
       // Saved in the background: Ombre tags each memory with a model call, which can take a while.
       if (out.keep.length && memory?.enabled) memory.keep(out.keep, stamp(now, tz).replace(/\s?\d{2}:\d{2}$/, '')).catch(() => {});
@@ -602,7 +646,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       }
       retried = false;
       const extras = [
-        noteId ? 'a voice note' : '', out.mail && !hidden ? 'a mail' : '', out.say.length ? `says ${out.say.length}` : '', sent.length ? `sends ${sent.length}` : '', leftWaiting ? 'leaves someone waiting' : '',
+        noteId ? 'a voice note' : '', out.mail && !hidden ? 'a mail' : '', out.later ? `later ${out.later}` : '', out.say.length ? `says ${out.say.length}` : '', sent.length ? `sends ${sent.length}` : '', leftWaiting ? 'leaves someone waiting' : '',
         dropped ? `${dropped} not delivered (phone reaches nothing)` : '', out.keep.length ? `keeps ${out.keep.length}` : '', recalled, meetingNote,
       ].filter(Boolean);
       log.info?.(`[round] ${kind}: ${hidden ? 0 : out.messages.length} message(s)${extras.length ? `, ${extras.join(', ')}` : ''}, next ${state().nextWakeAt}`);
@@ -611,6 +655,8 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
       const patch = { lastError: { at: now.toISOString(), kind, message: error.message.slice(0, 500) } };
       if (!LIMIT_ERROR.test(error.message) && state()[`${stage}Conversation`]) patch[`${stage}Failures`] = (state()[`${stage}Failures`] || 0) + 1;
       if (kind === 'heartbeat') patch.nextWakeAt = new Date(Date.now() + 15 * MIN).toISOString();
+      // His later turn failed: it comes again in a while, not over and over.
+      if (kind === 'later' && laterDue()) patch.laterAt = new Date(Date.now() + 15 * MIN).toISOString();
       setState(patch);
       if (kind === 'reply' && !retried) {
         retried = true;
@@ -684,12 +730,17 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     get running() {
       return running;
     },
+    // His messages are going out right now.
+    get typing() {
+      return typing;
+    },
     start() {
       stopped = false;
       if (waitingForHim() && !holding()) scheduleReply(2000);
       if (meetPending()) scheduleMeet(2000);
       if (config.heartbeat && !state().nextWakeAt) setState({ nextWakeAt: new Date(Date.now() + 5000).toISOString() });
       scheduleWake();
+      scheduleLater();
       worldMemory?.embedSoon(memoryLines(), 5000);
       clearInterval(ticker);
       ticker = setInterval(tick, config.tickMs);
@@ -698,7 +749,7 @@ export function createEngine({ config, store, runtime, workspaces, memory = null
     },
     stop() {
       stopped = true;
-      for (const t of [replyTimer, wakeTimer, retryTimer, talkTimer, mailTimer, meetTimer, waitTimer]) clearTimeout(t);
+      for (const t of [replyTimer, wakeTimer, retryTimer, talkTimer, mailTimer, meetTimer, waitTimer, laterTimer]) clearTimeout(t);
       clearInterval(ticker);
     },
     addUserMessage(text, clientId) {

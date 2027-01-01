@@ -84,7 +84,7 @@ function open(){
  source.addEventListener('meeting',e=>{try{window.betweenMeetings?.update(JSON.parse(e.data));}catch{}});
  source.addEventListener('round',e=>{
   const r=JSON.parse(e.data);
-  showTyping(Boolean(r.running&&r.kind==='reply'));
+  showTyping(Boolean(r.running&&r.typing));
   window.betweenMeetings?.setRunning(Boolean(r.running));
   if(r.link)window.betweenMeetings?.setLink(r.link);
   if(!r.running&&r.error)setDraftStatus('这一轮没接通 · 稍后会自动再试');
@@ -100,7 +100,7 @@ async function refresh(){
  try{if(Array.isArray(state.world))window.betweenPresence?.setWorld(state.world,{replace:true});}catch{}
  setMails(state.mails||[]);
  try{window.betweenMeetings?.set(state.meetings||[],{link:state.link});window.betweenMeetings?.setRunning(Boolean(state.running));}catch{}
- showTyping(Boolean(state.running));
+ showTyping(Boolean(state.typing));
  if(state.lastError&&!state.running)setDraftStatus('上一轮没接通 · 稍后会自动再试');
 }
 async function connect(){

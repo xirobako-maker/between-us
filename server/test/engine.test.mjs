@@ -6,6 +6,7 @@ import { createEngine } from '../rounds.mjs';
 import { prepareWorkspaces, himSchemaFor } from '../prompts.mjs';
 import { createFakeRuntime } from '../fake-runtime.mjs';
 import { tempConfig, quiet } from './helpers.mjs';
+import { clock } from '../time.mjs';
 
 function setup({ script, config: overrides } = {}) {
   const config = tempConfig(overrides);
@@ -357,4 +358,117 @@ test('his phone away: her messages wait for the heartbeat at his time, and he re
   assert.match(him[1].prompt, /「気をつけて　終わったら教えて」/, 'both read at once');
   assert.match(him[1].prompt, /【前回のあなた】.*スマホは見ない/);
   assert.equal(engine.away, false, 'he put it back: replies as usual');
+});
+
+// He leaves what came to his phone for later (`later`, 1/1): the time comes as a turn of its own.
+const laterScript = plan => async (request, n) => (request.workspace.endsWith('world')
+  ? { conversationId: 'w', structured: { happening: '' } }
+  : { conversationId: request.conversationId || `c${n}`, usage: { input_tokens: 100 }, structured: { messages: [], status: { side: 'here', place: '部屋', doing: '本を読む', until: '23:00', phone: 'free' }, ...plan(n) } });
+const inTokyo = ms => clock(new Date(Date.now() + ms), 'Asia/Tokyo');
+const him = runtime => runtime.calls.filter(c => !c.workspace.endsWith('world'));
+const comeRound = store => store.update('state', s => ({ ...s, laterAt: new Date(Date.now() - 1000).toISOString() }));
+
+test('he can leave what she sent for later: nothing goes out now, and at his time a turn comes with 【あとで】 and he answers then', async () => {
+  const two = inTokyo(2 * 3600_000);
+  const { store, runtime, engine } = setup({ script: laterScript(n => (n === 1 ? { later: two } : { messages: ['さっきの話だけど'] })) });
+  engine.addUserMessage('いまひま？'); await wait(60); await engine.idle();
+  assert.equal(store.get('messages').filter(m => m.role === 'assistant').length, 0, 'nothing sent now');
+  const at = new Date(store.get('state').laterAt).getTime();
+  assert.ok(Math.abs(at - (Date.now() + 2 * 3600_000)) < 61_000, 'his time is kept');
+  comeRound(store); // two hours on
+  engine.runNow('later'); await wait(20); await engine.idle();
+  engine.stop();
+  const calls = him(runtime);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].prompt, /【あとで】\d{2}:\d{2}に戻ると決めていた。/);
+  assert.match(calls[1].prompt, /【彼女から】新しいメッセージはない。/);
+  assert.doesNotMatch(calls[0].prompt, /【あとで】/);
+  assert.deepEqual(store.get('messages').filter(m => m.role === 'assistant').map(m => m.text), ['さっきの話だけど']);
+  assert.equal(store.get('state').laterAt, null, 'done once its turn has come');
+});
+
+test('his time stands through other turns until it comes; a new time replaces it; before it comes no later turn runs', async () => {
+  const two = inTokyo(2 * 3600_000), three = inTokyo(3 * 3600_000);
+  const { store, runtime, engine } = setup({ script: laterScript(n => (n === 1 ? { later: two } : n === 3 ? { later: three } : {})) });
+  engine.addUserMessage('一つ目'); await wait(60); await engine.idle();
+  const first = store.get('state').laterAt;
+  engine.runNow('later'); await wait(20); await engine.idle();
+  assert.equal(him(runtime).length, 1, 'not yet: no turn');
+  engine.addUserMessage('二つ目'); await wait(60); await engine.idle();
+  assert.equal(store.get('state').laterAt, first, 'a turn that gives no time leaves his');
+  assert.doesNotMatch(him(runtime)[1].prompt, /【あとで】/, 'not shown before it comes');
+  engine.addUserMessage('三つ目'); await wait(60); await engine.idle();
+  engine.stop();
+  assert.ok(new Date(store.get('state').laterAt) - new Date(first) > 50 * 60_000, 'the new time replaces it');
+});
+
+test('his later while his phone is away waits for the heartbeat at his time, which brings it', async () => {
+  const script = async (request, n) => (request.workspace.endsWith('world')
+    ? { conversationId: 'w', structured: { happening: '' } }
+    : { conversationId: request.conversationId || `c${n}`, usage: { input_tokens: 100 }, structured: { messages: [], ...(n === 1 ? { later: inTokyo(3600_000) } : {}), status: { side: 'here', place: '部屋', doing: '片づけ', until: '23:00', phone: 'away' } } });
+  const { store, runtime, engine } = setup({ script, config: { heartbeat: true } });
+  engine.addUserMessage('あとででいいよ'); await wait(60); await engine.idle();
+  assert.equal(engine.away, true);
+  comeRound(store);
+  engine.runNow('later'); await wait(20); await engine.idle();
+  assert.equal(him(runtime).length, 1, 'phone away: no later turn');
+  engine.runNow('heartbeat'); await wait(20); await engine.idle();
+  engine.stop();
+  assert.equal(him(runtime).length, 2);
+  assert.match(him(runtime)[1].prompt, /【あとで】\d{2}:\d{2}に戻ると決めていた。/);
+  assert.equal(store.get('state').laterAt, null);
+});
+
+test('her page sees him typing only as his messages go out: not while he reads, and never when he sends nothing', async () => {
+  const { store, engine } = setup({ script: laterScript(n => (n === 1 ? {} : { messages: ['うん', 'いいよ'] })) });
+  const rounds = [];
+  engine.events.on('round', r => rounds.push({ ...r, sent: store.get('messages').filter(m => m.role === 'assistant').length }));
+  engine.addUserMessage('聞いてる？'); await wait(60); await engine.idle();
+  assert.ok(rounds.length >= 2 && !rounds.some(r => r.typing), 'he sent nothing: no typing at any point');
+  assert.equal(engine.typing, false);
+  rounds.length = 0;
+  engine.addUserMessage('ねえ'); await wait(60); await engine.idle();
+  engine.stop();
+  assert.equal(rounds[0].running, true);
+  assert.ok(!rounds[0].typing, 'the turn begins without typing (he reads)');
+  const on = rounds.findIndex(r => r.typing === true), off = rounds.findIndex(r => r.typing === false);
+  assert.ok(on > 0 && off > on, 'typing on, then off');
+  assert.equal(rounds[on].sent, 0, 'typing shows before the first message');
+  assert.equal(rounds[off].sent, 2, 'and stops once both are out');
+  assert.equal(rounds.at(-1).running, false);
+  assert.equal(engine.typing, false);
+});
+
+test('a later turn that fails comes again in a while, not over and over', async () => {
+  let fail = false;
+  const base = laterScript(n => (n === 1 ? { later: inTokyo(3600_000) } : {}));
+  const script = async (request, n) => { if (fail && !request.workspace.endsWith('world')) throw new Error('boom'); return base(request, n); };
+  const { store, runtime, engine } = setup({ script });
+  engine.addUserMessage('またあとで'); await wait(60); await engine.idle();
+  comeRound(store);
+  fail = true;
+  engine.runNow('later'); await wait(20); await engine.idle();
+  await wait(1300); await engine.idle();
+  engine.stop();
+  assert.equal(him(runtime).length, 2, 'tried once');
+  assert.equal(store.get('state').lastError.kind, 'later');
+  assert.ok(new Date(store.get('state').laterAt) - Date.now() > 14 * 60_000, 'next try in a while');
+});
+
+test('the people there can see him on his phone, never what is on it: the next world step is told when he was on it, once', async () => {
+  const script = async (request, n) => (request.workspace.endsWith('world')
+    ? { conversationId: 'w', structured: { happening: '' } }
+    : { conversationId: request.conversationId || `c${n}`, usage: { input_tokens: 100 }, structured: { messages: n === 1 ? ['誰にも言ってない話', 'もう一つ'] : [], status: { side: 'there', place: 'ロビー', doing: '昼食', until: '23:00', phone: 'free' } } });
+  const { store, runtime, engine } = setup({ script, config: { heartbeat: true } });
+  engine.addUserMessage('いま何してる？'); await wait(60); await engine.idle();
+  assert.equal(store.get('state').phoneUse.length, 1, 'one time for the turn, however many messages');
+  engine.runNow('heartbeat'); await wait(20); await engine.idle();
+  engine.runNow('heartbeat'); await wait(20); await engine.idle();
+  engine.stop();
+  const world = runtime.calls.filter(c => c.workspace.endsWith('world'));
+  assert.equal(world.length, 2);
+  assert.match(world[0].prompt, /【前回から彼がスマホを使っていたとき】（画面の中身や相手は誰にも見えない）\n.+スマホで何か打っていた/);
+  assert.doesNotMatch(world[0].prompt, /誰にも言ってない話|もう一つ/, 'never what he wrote');
+  assert.doesNotMatch(world[1].prompt, /スマホを使っていたとき/, 'told once; a turn that sends nothing adds nothing');
+  assert.ok(!engine.worldForHer().some(w => /スマホで何か打っていた/.test(w.text)), 'not on her page');
 });

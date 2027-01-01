@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createStore } from '../store.mjs';
-import { cleanHimOutput, wakeFromUntil } from '../rounds.mjs';
+import { cleanHimOutput, wakeFromUntil, laterFrom } from '../rounds.mjs';
 import { himTurn, worldTurn, prepareWorkspaces, herLines, modelFamily, himNotesFor } from '../prompts.mjs';
 import { parseEnvelope } from '../agy.mjs';
 import { EventEmitter } from 'node:events';
@@ -432,4 +432,38 @@ test('his answer: what he wants to remember first, cut short; nothing when he le
   assert.equal(cleanHimOutput({ messages: [], recall: '  彼女とケーキの話  ' }).recall, '彼女とケーキの話');
   assert.equal(cleanHimOutput({ messages: [], recall: 'あ'.repeat(300) }).recall.length, 200);
   assert.equal(cleanHimOutput({ messages: [] }).recall, '');
+});
+
+test('his later (1/1): when he answers is his too; the time he gives comes as a turn with 【あとで】', () => {
+  const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
+  assert.match(notes, /what you say back, how much, when, and whether you reply at all is yours to decide, as between any two people\./);
+  assert.match(notes, /`later`: when you have seen what came to your phone \(hers or anyone's\) and mean to answer it, but not now: the time \(HH:MM\) you will come back to it\. A turn comes to you then, with 【あとで】\. Leave it out otherwise\./);
+  const schema = JSON.parse(fs.readFileSync(prepareWorkspaces(tempConfig()).himSchema, 'utf8'));
+  assert.equal(schema.properties.later.type, 'string');
+  assert.ok(!schema.required.includes('later'));
+  assert.match(himTurn({ tz: 'Asia/Tokyo', later: '15:10' }), /【あとで】15:10に戻ると決めていた。/);
+  assert.doesNotMatch(himTurn({ tz: 'Asia/Tokyo' }), /【あとで】/);
+  assert.equal(cleanHimOutput({ messages: [], later: ' 9:05 ' }).later, '09:05');
+  assert.equal(cleanHimOutput({ messages: [], later: 'あとで' }).later, '');
+  assert.equal(cleanHimOutput({ messages: [] }).later, '');
+});
+
+test('his later time: as he gave it; a time just passed is soon, not tomorrow; unreadable is none', () => {
+  const now = new Date('2026-12-24T03:00:00Z'); // 12:00 Tokyo
+  assert.equal(laterFrom('12:40', now, 'Asia/Tokyo').toISOString(), '2026-12-24T03:40:00.000Z');
+  assert.equal(laterFrom('07:00', now, 'Asia/Tokyo').toISOString(), '2026-12-24T22:00:00.000Z', 'tomorrow morning stays tomorrow morning');
+  assert.equal(laterFrom('11:58', now, 'Asia/Tokyo').toISOString(), '2026-12-24T03:01:00.000Z', 'just passed: in a minute');
+  assert.equal(laterFrom('12:00', now, 'Asia/Tokyo').toISOString(), '2026-12-24T03:01:00.000Z', 'now: in a minute');
+  assert.equal(laterFrom('あとで', now, 'Asia/Tokyo'), null);
+});
+
+test('the world (1/1): when he was on his phone, anyone there could see him at it, never what is on it; whether they notice is theirs', () => {
+  const world = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).world, '.agents', 'agents', 'world.md'), 'utf8');
+  assert.match(world, /what he said out loud and what he sent from his phone since your last turn, and when he was on his phone;/);
+  assert.match(world, /When he was on his phone, anyone there with him could see him at it, never what is on the screen or who it is with; whether anyone notices, minds or says anything is up to them, as with anything else he does in front of them\./);
+  const at = '2027-01-01T03:15:00.000Z';
+  const turn = worldTurn({ now: new Date('2027-01-01T04:00:00Z'), tz: 'Asia/Tokyo', phoneUse: [{ at, what: 'type' }, { at, what: 'voice' }, { at, what: 'mail' }] });
+  assert.match(turn, /【前回から彼がスマホを使っていたとき】（画面の中身や相手は誰にも見えない）/);
+  assert.match(turn, /12:15 スマホで何か打っていた\n.*12:15 スマホに向かって何か話していた\n.*12:15 スマホで長めに何か打っていた/);
+  assert.doesNotMatch(worldTurn({ now: new Date('2027-01-01T04:00:00Z'), tz: 'Asia/Tokyo' }), /スマホを使っていた/);
 });
