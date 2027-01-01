@@ -169,10 +169,10 @@ test('his notes: she is someone in his life, not someone he serves; he owes her 
   assert.doesNotMatch(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /You do not react by following her emotions/, 'no obligation, not a ban');
 });
 
-test('his notes: a message keeps to his natural spoken length, more only when something weighs on him; leaves out what goes without saying; how many messages follows where his thought turns; no scene narrated for a reader; stops where he would stop, with no polite question back', () => {
+test('his notes: all his messages together are about as much as he would say in passing in the show; talking with her, not writing it up; stops once he has said what he meant, not rounded off with a question back; the reasoning stays in his inner voice (the 12/31 night line, back on 1/1)', () => {
   const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /`messages`: what you send her now, one string per message\. Keep to your natural spoken length from the card: usually brief, more only when something weighs on you; saying little means leaving out what goes without saying; how many messages follows where your thought turns, neither several answers packed into one message nor an extra one tacked on out of habit\. You are talking with her, not writing it up for a reader: let it come out the way you would actually say it to her right now, without narrating a scene for a reader or spelling out background she already has, and stop where you would naturally stop, without tacking on a polite question back just to keep the chat going\. An empty list means you send nothing this time\./);
-  assert.doesNotMatch(notes, /the reasoning stays in your inner voice|a picture of where you are and what you are doing|catches your interest/);
+  assert.match(notes, /`messages`: what you send her now, one string per message\. All of them together are about as much as you would say in passing in the show: [^\n]*saying little is saying less, not cutting the same into pieces\. You are talking with her, not writing it up for a reader: [^\n]*not rounded off with a question handed back to her or anything else; the reasoning stays in your inner voice\./);
+  assert.doesNotMatch(notes, /Keep to your natural spoken length from the card|catches your interest/);
 });
 
 test('his notes: with her in person he talks, not writes; what she wrote is one moment, not a list; a pause is not a do', () => {
