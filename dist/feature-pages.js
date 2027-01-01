@@ -153,6 +153,8 @@
  // 待在首页闲着时（开屏放完、不在转场里）分小段在后台画好，每段 8ms 左右，首页的动画照常走；点开相册时直接拿走，没画完的当场补完。
  // 离开首页（去对话、设置）就扔掉，省内存；回到首页再画一套新的，所以每次打开的浪都不一样。
  const tideSpecs=[{dir:1,tone:.5},{dir:-1,tone:.66},{dir:1,tone:.82},{dir:-1,tone:1}],TIDE_C=130;
+ // 节奏：每层晚 gap 秒出发、rise 秒升到顶，盖满后换页；退时最前一层先走，每层晚 back 秒、fall 秒退下。原来四层只差 .06 秒，几乎一起上来，看不出一层压上一层（12/31）
+ const TIDE_PACE={gap:.22,rise:1,back:.14,fall:.85};
  const tide={w:0,h:0,r:0,layers:[],gen:null,timer:0,later:0};
  const tideFits=()=>tide.w===innerWidth&&tide.r===(devicePixelRatio||1)&&Math.abs(tide.h-innerHeight)<160;
  function tideReset(){clearTimeout(tide.timer);tide.timer=0;tide.gen=null;tide.layers=[];tide.w=innerWidth;tide.h=innerHeight;tide.r=devicePixelRatio||1;}
@@ -194,16 +196,16 @@
    // 03 进相册：四层浪一层从左、一层从右，交替着往上压，盖满整屏后换页，再从最前一层起往各自来的方向退下去。
    // 画一般在首页时已经画好；没画完的要在 tideTake 里当场补完，所以先停住时间线，拿到画再从头放。
    tl.pause();
-   const W=innerWidth,H=innerHeight,C=TIDE_C,art=tideTake();
+   const W=innerWidth,H=innerHeight,C=TIDE_C,art=tideTake(),{gap,rise,back,fall}=TIDE_PACE,full=(art.length-1)*gap+rise;
    const layers=art.map(cv=>{const el=htmlNode('div','tide');el.style.top=-C+'px';el.style.height=`calc(100% + ${C}px)`;el.append(cv);layer.append(el);return el;});
-   layers.forEach((el,i)=>{const at=i*.06,d=tideSpecs[i].dir;
-    tl.fromTo(el,{y:H+C},{y:0,duration:.72,ease:'power2.inOut'},at)
-     .fromTo(el,{x:-d*W*.34},{x:0,duration:.72,ease:'power3.out'},at);
+   layers.forEach((el,i)=>{const at=i*gap,d=tideSpecs[i].dir;
+    tl.fromTo(el,{y:H+C},{y:0,duration:rise,ease:'power2.inOut'},at)
+     .fromTo(el,{x:-d*W*.34},{x:0,duration:rise,ease:'power3.out'},at);
    });
-   tl.call(commit,[],.93);
-   layers.slice().reverse().forEach((el,i)=>{const at=.98+i*.05,d=tideSpecs[layers.length-1-i].dir;
-    tl.to(el,{y:H+C,duration:.66,ease:'power2.inOut'},at)
-     .to(el,{x:-d*W*.3,duration:.66,ease:'power2.in'},at);
+   tl.call(commit,[],full+.05);
+   layers.slice().reverse().forEach((el,i)=>{const at=full+.12+i*back,d=tideSpecs[layers.length-1-i].dir;
+    tl.to(el,{y:H+C,duration:fall,ease:'power2.inOut'},at)
+     .to(el,{x:-d*W*.3,duration:fall,ease:'power2.in'},at);
    });
    tl.play(0);
   }else{
