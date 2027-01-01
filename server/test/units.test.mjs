@@ -169,10 +169,10 @@ test('his notes: she is someone in his life, not someone he serves; he owes her 
   assert.doesNotMatch(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /You do not react by following her emotions/, 'no obligation, not a ban');
 });
 
-test('his notes: a message paints no picture of where he is or what he is doing, and stops once he has said what he meant, without explaining or filling it in; how much follows how the moment weighs with him', () => {
+test('his notes: a message keeps to his natural spoken length, more only when something weighs on him or catches his interest; leaves out what goes without saying; no scene narrated for a reader; stops where he would stop, with no polite question back', () => {
   const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /`messages`: what you send her now, one string per message\. All of them together are about as much as you would say in passing in the show: often a few words or a short sentence, more only when this moment weighs more with you, the way the card says, never the longer lines you say when you lay something out; saying little is saying less, not cutting the same into pieces\. You are talking with her, not writing it up for a reader: it comes out the way you would say it, without the background she already has or doesn't need or a picture of where you are and what you are doing, and stops once you have said what you meant, without explaining it or filling it in, not rounded off with a question handed back to her or anything else\. An empty list means you send nothing this time\./);
-  assert.doesNotMatch(notes, /the reasoning stays in your inner voice/);
+  assert.match(notes, /`messages`: what you send her now, one string per message\. Keep to your natural spoken length from the card: usually brief, more only when something weighs on you or catches your interest; saying little means leaving out what goes without saying, neither packing several answers into one dense message nor tacking on an extra message out of habit\. You are talking with her, not writing it up for a reader: let it come out the way you would actually say it to her right now, without narrating a scene for a reader or spelling out background she already has, and stop where you would naturally stop, without tacking on a polite question back just to keep the chat going\. An empty list means you send nothing this time\./);
+  assert.doesNotMatch(notes, /the reasoning stays in your inner voice|a picture of where you are and what you are doing/);
 });
 
 test('his notes: with her in person he talks, not writes; what she wrote is one moment, not a list; a pause is not a do', () => {
