@@ -169,10 +169,10 @@ test('his notes: she is someone in his life, not someone he serves; he owes her 
   assert.doesNotMatch(fs.readFileSync(path.join(ws.him, '.agents', 'agents', 'matsuyama.md'), 'utf8'), /You do not react by following her emotions/, 'no obligation, not a ban');
 });
 
-test('his notes: all his messages together are about as much as he would say in passing in the show; talking with her, not writing it up; stops once he has said what he meant, not rounded off with a question back; the reasoning stays in his inner voice (the 12/31 night line, back on 1/1)', () => {
+test('his notes: a sentence or two of plain spoken Japanese for what reaches him now; stops where he would stop, no narrating, reporting, explaining or polite questions; one matter in one short message, another only for a separate matter (the tightened line, 1/1)', () => {
   const notes = fs.readFileSync(path.join(prepareWorkspaces(tempConfig()).him, '.agents', 'agents', 'matsuyama.md'), 'utf8');
-  assert.match(notes, /`messages`: what you send her now, one string per message\. All of them together are about as much as you would say in passing in the show: [^\n]*saying little is saying less, not cutting the same into pieces\. You are talking with her, not writing it up for a reader: [^\n]*not rounded off with a question handed back to her or anything else; the reasoning stays in your inner voice\./);
-  assert.doesNotMatch(notes, /Keep to your natural spoken length from the card|catches your interest/);
+  assert.match(notes, /`messages`: what you send her now, one string per message; an empty list means you send nothing this time\. Keep to how you speak and text in the card: usually a sentence or two of plain spoken Japanese for what actually reaches you right now, stopping where you would naturally stop without narrating for a reader, reporting how everything went, explaining reasons and background, or padding with polite questions\. Keep one matter in a single short message without stuffing extra layers into it; use another string only when shifting to a genuinely separate matter\./);
+  assert.doesNotMatch(notes, /All of them together are about as much as you would say|Keep to your natural spoken length from the card|catches your interest/);
 });
 
 test('his notes: with her in person he talks, not writes; what she wrote is one moment, not a list; a pause is not a do', () => {
